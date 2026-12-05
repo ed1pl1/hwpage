@@ -18,7 +18,7 @@ import socket
 import subprocess
 import sys
 
-VERSION = "0.2.0"
+VERSION = "0.4.0"
 SCHEMA = 1
 
 # smartctl -x sections that are large and not shown on the page
@@ -277,6 +277,65 @@ def collect_usb():
     return out
 
 
+# ---------------------------------------------------------------- sensors (hwmon)
+
+HWMON = re.compile(r"^(temp|fan|in|power)(\d+)_(input|average)$")
+SCALE = {"temp": 1000.0, "fan": 1.0, "in": 1000.0, "power": 1e6}   # m°C, rpm, mV, µW -> °C, rpm, V, W
+
+
+def collect_sensors():
+    """Temperatures, fans, voltages and power from /sys/class/hwmon – what lm-sensors shows, without lm-sensors."""
+    root = "/sys/class/hwmon"
+    out = []
+    try:
+        chips = sorted(os.listdir(root), key=lambda x: int(re.sub(r"\D", "", x) or 0))
+    except OSError:
+        return out
+    for chip in chips:
+        base = os.path.join(root, chip)
+        try:
+            files = os.listdir(base)
+        except OSError:
+            continue
+        readings = []
+        for f in sorted(files):
+            m = HWMON.match(f)
+            if not m or (m.group(3) == "average" and m.group(1) + m.group(2) + "_input" in files):
+                continue
+            kind, idx = m.group(1), int(m.group(2))
+            pre = os.path.join(base, "%s%d_" % (kind, idx))
+
+            def num(name):
+                v = read(pre + name)
+                try:
+                    return int(v) / SCALE[kind]
+                except (TypeError, ValueError):
+                    return None
+            value = num(m.group(3))
+            if value is None:
+                continue  # e.g. a Wi-Fi card that is down
+            r = {"type": kind, "index": idx, "label": read(pre + "label") or None, "value": round(value, 3)}
+            for lim in ("min", "max", "crit"):
+                v = num(lim)
+                # drivers fill unused limits with absolute zero or ~65000 °C
+                if v is not None and not (kind == "temp" and (v <= -273 or v >= 1000)):
+                    r[lim] = round(v, 3)
+            unset = r.get("max") is not None and r.get("max") <= (r.get("min") or 0)
+            if unset:  # limits the BIOS never programmed (min = max = 0): no limits, and their alarm means nothing
+                r.pop("min", None)
+                r.pop("max", None)
+            alarms = [read(pre + a) for a in ("alarm", "crit_alarm", "max_alarm") if read(pre + a) is not None]
+            if alarms and not unset:
+                r["alarm"] = any(a == "1" for a in alarms)
+            if kind == "temp" and (value <= 0 or ("max" not in r and "crit" not in r and value >= 125)):
+                continue  # an unconnected input (0 or below in a running server) or an unpopulated slot
+            readings.append(r)
+        if readings:
+            out.append({"chip": read(base + "/name"), "device": link_name(base + "/device"),
+                        "readings": sorted(readings, key=lambda r: (r["type"], r["index"]))})
+    return out
+
+
 # ---------------------------------------------------------------- Proxmox guests
 
 MAC = re.compile(r"\b([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})\b")
@@ -358,6 +417,7 @@ def main():
         "pci": collect_pci(),
         "nics": collect_nics(),
         "usb": collect_usb(),
+        "sensors": collect_sensors(),
     }
     if not a.no_guests:
         guests = collect_guests(not a.no_guest_ips)

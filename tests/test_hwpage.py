@@ -85,6 +85,26 @@ class TestBuild(unittest.TestCase):
             self.assertRegex(page, r"data is \d+ days old")
 
 
+class TestSensors(unittest.TestCase):
+    def test_warnings_and_cores(self):
+        r = json.load(open(os.path.join(DEMO, "node1.json"), encoding="utf-8"))
+        r["sensors"] = [
+            {"chip": "coretemp", "device": "coretemp.0", "readings": [
+                {"type": "temp", "index": 1, "label": "Package id 0", "value": 91.0, "max": 80.0, "crit": 100.0},
+                {"type": "temp", "index": 2, "label": "Core 0", "value": 85.0, "max": 80.0, "crit": 100.0},
+                {"type": "temp", "index": 3, "label": "Core 1", "value": 90.0, "max": 80.0, "crit": 100.0}]},
+            {"chip": "nct6798", "device": "nct6775.656", "readings": [
+                {"type": "fan", "index": 1, "label": None, "value": 0.0},                  # empty header: no warning
+                {"type": "fan", "index": 2, "label": "CPU fan", "value": 150.0, "min": 300.0}]}]
+        s, body = build.Page("pl", 100000).node(dict(r, _name="x"))
+        self.assertEqual(s["cpu_temp"], "CPU 91 °C")
+        self.assertIn("Rdzenie (2)", body)
+        self.assertIn("85–90 °C", body)
+        self.assertTrue(any("Package id 0: 91 °C" in w for w in s["warn"]))
+        self.assertTrue(any("CPU fan" in w for w in s["warn"]))
+        self.assertFalse(any("fan1" in w for w in s["warn"]))
+
+
 class TestCollector(unittest.TestCase):
     def test_guest_nets(self):
         from hwpage import collector
@@ -100,7 +120,7 @@ class TestCollector(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stderr)
         d = json.loads(p.stdout)
         self.assertEqual(d["schema"], 1)
-        for k in ("host", "os", "lsblk", "disks", "smart", "pci", "nics", "usb", "missing"):
+        for k in ("host", "os", "lsblk", "disks", "smart", "pci", "nics", "usb", "sensors", "missing"):
             self.assertIn(k, d)
 
 

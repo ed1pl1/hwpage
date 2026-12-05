@@ -16,6 +16,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PLACEHOLDER = re.compile(r"to be filled|default string|system product name|system version|not specified|"
                          r"^none$|^0+$|o\.e\.m", re.I)
 TEMP_WARN, TEMP_BAD = 55, 65   # °C
+CPU_CHIPS = ("coretemp", "k10temp", "zenpower")
+CHIP_NAMES = [("coretemp", "CPU"), ("k10temp", "CPU"), ("zenpower", "CPU"), ("nvme", "NVMe"), ("drivetemp", "Disk"),
+              ("nouveau", "GPU"), ("amdgpu", "GPU"), ("radeon", "GPU"), ("i915", "GPU"), ("pch_", "Chipset"),
+              ("acpitz", "ACPI"), ("dell_smm", "Dell SMM"), ("iwlwifi", "Wi-Fi"), ("r8169", "Network card"),
+              ("igc", "Network card"), ("nct", "Motherboard"), ("it87", "Motherboard"), ("f718", "Motherboard"),
+              ("asus", "Motherboard"), ("gigabyte", "Motherboard")]
 WEAR_WARN = 90                 # % of rated endurance used
 
 
@@ -134,6 +140,50 @@ class Page:
                 "iface": ((d.get("interface_speed") or {}).get("current") or {}).get("string")}
 
     # ------------------------------------------------------------ one server
+
+    def sensors(self, inv, warn):
+        """Sensors section and the CPU temperature for the summary line."""
+        t = self.t
+        rows, cpu_temp = [], None
+        units = {"temp": "%.0f °C", "fan": "%.0f " + t("rpm"), "in": "%.2f V", "power": "%.1f W"}
+        for c in inv.get("sensors") or []:
+            chip = c.get("chip") or "?"
+            name = next((t(n) for pre, n in CHIP_NAMES if chip.startswith(pre)), chip)
+            where = '<div class="muted">%s%s</div>' % (E(chip), " · " + E(c["device"]) if c.get("device") else "")
+            readings = c.get("readings") or []
+            cores = [r for r in readings if r["type"] == "temp" and re.match(r"^Core \d+$", r.get("label") or "")]
+            if chip in CPU_CHIPS:
+                temps = [r for r in readings if r["type"] == "temp"]
+                pkg = next((r for r in temps if (r.get("label") or "").startswith(("Package", "Tctl", "Tdie"))), None)
+                if temps:
+                    cpu_temp = (pkg or max(temps, key=lambda r: r["value"]))["value"]
+            shown = [r for r in readings if r not in cores]
+            if len(cores) > 1:  # one row for all cores: min–max
+                hot = max(cores, key=lambda r: r["value"])
+                shown.append(dict(hot, label=t("Cores ({n})", n=len(cores)),
+                                  text="%.0f–%.0f °C" % (min(r["value"] for r in cores), hot["value"])))
+            elif cores:
+                shown += cores
+            for i, r in enumerate(shown):
+                kind, v = r["type"], r["value"]
+                label = r.get("label") or (t("fan {n}", n=r["index"]) if kind == "fan" else "%s%d" % (kind, r["index"]))
+                txt = r.get("text") or units[kind] % v
+                state = "plain"
+                if kind == "temp":
+                    if r.get("alarm") or (r.get("crit") is not None and v >= r["crit"]):
+                        state = "bad"
+                    elif r.get("max") is not None and v >= r["max"]:
+                        state = "warn"
+                    if state != "plain":
+                        warn.append("%s %s: %.0f °C (%s %.0f °C)" % (name, label, v, t("limit"),
+                                                                     r.get("max") if r.get("max") is not None else r["crit"]))
+                elif kind == "fan" and (r.get("alarm") or (r.get("min") and v < r["min"])):
+                    state = "bad"  # a 0 rpm fan without a minimum may just be an empty header
+                    warn.append("%s %s: %s" % (name, label, txt))
+                lim = lambda k: E(units[kind] % r[k]) if r.get(k) is not None and kind in ("temp", "in") else ""
+                rows.append([E(name) + where if i == 0 else "", E(label), badge(txt, state), lim("max"), lim("crit")])
+        html = self.table(["Chip", "Sensor", "Value", "High", "Critical"], rows)
+        return html, ("CPU %.0f °C" % cpu_temp if cpu_temp is not None else ""), len(rows)
 
     def place_text(self, p):
         if not p:
@@ -325,19 +375,24 @@ class Page:
         if inv.get("missing"):
             warn.append(t("missing tools on the server: {tools}", tools=", ".join(inv["missing"])))
 
+        n_warn = len(warn)
+        sens_html, cpu_temp, sens_n = self.sensors(inv, warn)
+        sens_warn = warn[n_warn:]
         cpu0 = cpus[0].get("product", "") if cpus else ""
         body = (self.section("dmi", "System, board, BIOS", sysinfo)
                 + self.section("processor", "Processor", cpu_html, E(cpu0))
                 + self.section("memory", "Memory", ram_html, E(ram_extra))
                 + self.section("hdd", "Disks", disk_html, E(t("{n} pcs", n=len(disk_rows))))
                 + self.section("network-interface", "Network", net_html, E(t("{n} interfaces", n=len(net_rows))))
+                + (self.section("dmi", "Sensors", sens_html, E(cpu_temp or t("{n} sensors", n=sens_n)),
+                                bool(sens_warn)) if "sensors" in inv else "")
                 + self.section("pci", "PCI / PCIe", pci_html, "", False)
                 + self.section("usb", "USB", usb_html, E(t("{n} devices", n=len(usb_rows))), False)
                 + guests_html)
         return {"host": inv.get("host") or inv["_name"], "id": inv["_name"],
                 "model": (model_of(lshw.get("vendor"), lshw.get("product")) if clean(lshw.get("product"))
                           else model_of(core.get("vendor"), core.get("product"))),  # no DMI product: show the board
-                "cpu": cpu0, "ram": ram_extra, "place": self.place_text(place),
+                "cpu": cpu0, "ram": ram_extra, "place": self.place_text(place), "cpu_temp": cpu_temp,
                 "disks": len(disk_rows), "warn": warn, "when": when}, body
 
     # ------------------------------------------------------------ whole page
@@ -346,7 +401,7 @@ class Page:
         t = self.t
         st = badge(t("warnings: {n}", n=len(s["warn"])), "warn") if s["warn"] else badge("OK", "ok")
         warn = ('<ul class="warn">' + "".join("<li>%s</li>" % E(w) for w in s["warn"]) + "</ul>") if s["warn"] else ""
-        line2 = " · ".join(E(x) for x in (s["cpu"], s["ram"], t("disks: {n}", n=s["disks"]),
+        line2 = " · ".join(E(x) for x in (s["cpu"], s.get("cpu_temp"), s["ram"], t("disks: {n}", n=s["disks"]),
                                           t("data from {when}", when=s["when"])) if x)
         return ('<details class="node" id="%s"><summary>%s<div class="nt"><div><span class="nh">%s</span> %s '
                 '<span class="extra">%s</span></div><div class="muted">%s</div></div></summary>%s%s</details>'

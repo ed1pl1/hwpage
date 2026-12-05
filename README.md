@@ -19,6 +19,8 @@ and one static, searchable HTML page shows what exactly is inside every machine.
   SMART status, power-on hours, temperature, wear, data written. Uses lsblk + smartctl, because lshw misses SATA disks on some controllers
 - **network cards**: driver, firmware, negotiated and maximum speed, bridge, IP, USB port; bridges, bonds and VLANs
 - **PCIe link width and speed**, now vs. maximum: a card in a slot too narrow for it is flagged
+- **sensors**: temperatures (CPU, chipset, NVMe, GPU, board), fans, voltages and power from `/sys/class/hwmon` – what
+  lm-sensors shows, without installing it – with the hardware's own limits; the CPU temperature is in the server line
 - **USB devices**, and on Proxmox VE the **VMs and containers** of each node
 - search (model, serial number, MAC, slot…), expand/collapse, light/dark theme, English or Polish
 
@@ -142,6 +144,7 @@ cannot be reached, each host keeps its previous place.
 | `pci` | `lspci -vv -nn` | devices, driver, PCIe link now/max, `downgraded` |
 | `nics` | `/sys/class/net`, `ip -j addr` | interfaces: kind, state, speed, MAC, bridge, driver, USB port, IPv4 |
 | `usb` | `/sys/bus/usb/devices` | USB devices except hubs |
+| `sensors` | `/sys/class/hwmon` | per chip: temperatures, fans, voltages, power with min/max/crit and alarms (limits the BIOS left unset are dropped) |
 | `guests` | `pvesh` | Proxmox VE only: VMs and containers, resources, onboot, description, network interfaces (`nets`: MAC, bridge, VLAN) and IPs (with prefix and MAC) |
 | `missing` | | tools that were not found (their sections stay empty) |
 
