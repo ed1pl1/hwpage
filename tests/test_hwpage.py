@@ -85,6 +85,13 @@ class TestBuild(unittest.TestCase):
 
 
 class TestCollector(unittest.TestCase):
+    def test_guest_nets(self):
+        from hwpage import collector
+        nets = collector.guest_nets({"net1": "name=eth1,bridge=vmbr1,hwaddr=BC:24:11:00:00:02,tag=20,type=veth",
+                                     "net0": "virtio=BC:24:11:00:00:01,bridge=vmbr0,firewall=1", "onboot": 1})
+        self.assertEqual([(n["id"], n["mac"], n["bridge"], n["vlan"]) for n in nets],
+                         [("net0", "bc:24:11:00:00:01", "vmbr0", None), ("net1", "bc:24:11:00:00:02", "vmbr1", "20")])
+
     def test_runs_without_root(self):
         """Missing tools and missing root give a partial report, never a crash."""
         p = subprocess.run([sys.executable, os.path.join(ROOT, "hwpage", "collector.py"), "--no-guests"],

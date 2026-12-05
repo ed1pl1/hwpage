@@ -18,7 +18,7 @@ import socket
 import subprocess
 import sys
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 SCHEMA = 1
 
 # smartctl -x sections that are large and not shown on the page
@@ -279,6 +279,9 @@ def collect_usb():
 
 # ---------------------------------------------------------------- Proxmox guests
 
+MAC = re.compile(r"\b([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})\b")
+
+
 def collect_guests(with_ips):
     if not shutil.which("pvesh"):
         return None  # not a Proxmox node: no section at all
@@ -287,25 +290,44 @@ def collect_guests(with_ips):
     for kind in ("qemu", "lxc"):
         for g in js(["pvesh", "get", "/nodes/%s/%s" % (node, kind), "--output-format", "json"], [], 60):
             vmid = g.get("vmid")
+            cfg = js(["pvesh", "get", "/nodes/%s/%s/%s/config" % (node, kind, vmid), "--output-format", "json"], {}, 30)
             item = {"vmid": vmid, "kind": kind, "name": g.get("name"), "status": g.get("status"),
                     "cpus": g.get("cpus"), "maxmem_mb": round((g.get("maxmem") or 0) / 2 ** 20),
-                    "maxdisk_gb": round((g.get("maxdisk") or 0) / 1e9), "ips": []}
+                    "maxdisk_gb": round((g.get("maxdisk") or 0) / 1e9),
+                    "onboot": bool(int(cfg.get("onboot") or 0)),
+                    "description": (cfg.get("description") or "")[:1000],
+                    "nets": guest_nets(cfg), "ips": []}
             if with_ips and g.get("status") == "running":
                 item["ips"] = guest_ips(node, kind, vmid)
             out.append(item)
     return sorted(out, key=lambda g: int(g["vmid"] or 0))
 
 
+def guest_nets(cfg):
+    """netN lines of a VM/container config: qemu 'virtio=MAC,bridge=..', lxc 'name=eth0,hwaddr=MAC,..'."""
+    out = []
+    for key in sorted((k for k in cfg if re.match(r"^net\d+$", k)), key=lambda k: int(k[3:])):
+        conf = str(cfg[key])
+        opts = dict(p.split("=", 1) for p in conf.split(",") if "=" in p)
+        m = MAC.search(conf)
+        out.append({"id": key, "mac": m.group(1).lower() if m else None, "bridge": opts.get("bridge"),
+                    "vlan": opts.get("tag"), "conf": conf})
+    return out
+
+
 def guest_ips(node, kind, vmid):
     if kind == "lxc":
         ifs = js(["pvesh", "get", "/nodes/%s/lxc/%s/interfaces" % (node, vmid), "--output-format", "json"], [], 15)
-        cand = [(i.get("name"), (i.get("inet") or "").split("/")[0]) for i in ifs]
+        cand = [(i.get("name"), i.get("hwaddr"), (i.get("inet") or "").partition("/")[0],
+                 (i.get("inet") or "").partition("/")[2]) for i in ifs]
     else:  # needs qemu-guest-agent in the VM; short timeout because a missing agent hangs
         res = js(["pvesh", "get", "/nodes/%s/qemu/%s/agent/network-get-interfaces" % (node, vmid),
                   "--output-format", "json"], {}, 15)
-        cand = [(i.get("name"), a.get("ip-address")) for i in res.get("result", [])
-                for a in i.get("ip-addresses", []) if a.get("ip-address-type") == "ipv4"]
-    return [{"if": n, "ip": ip} for n, ip in cand
+        cand = [(i.get("name"), i.get("hardware-address"), a.get("ip-address"), a.get("prefix"))
+                for i in res.get("result", []) for a in i.get("ip-addresses", []) if a.get("ip-address-type") == "ipv4"]
+    return [{"if": n, "ip": ip, "prefix": int(p) if str(p).isdigit() else None,
+             "mac": None if not mac or mac.strip("0:") == "" else mac.lower()}
+            for n, mac, ip, p in cand
             if ip and not ip.startswith("127.") and not re.match(r"^(docker|br-|veth|lo$)", n or "")]
 
 

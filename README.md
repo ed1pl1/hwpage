@@ -115,7 +115,7 @@ and warns after `--stale-days` (default 8).
 | `pci` | `lspci -vv -nn` | devices, driver, PCIe link now/max, `downgraded` |
 | `nics` | `/sys/class/net`, `ip -j addr` | interfaces: kind, state, speed, MAC, bridge, driver, USB port, IPv4 |
 | `usb` | `/sys/bus/usb/devices` | USB devices except hubs |
-| `guests` | `pvesh` | Proxmox VE only: VMs and containers, resources, IPs |
+| `guests` | `pvesh` | Proxmox VE only: VMs and containers, resources, onboot, description, network interfaces (`nets`: MAC, bridge, VLAN) and IPs (with prefix and MAC) |
 | `missing` | | tools that were not found (their sections stay empty) |
 
 Options: `--no-guests`, `--no-guest-ips` (skip asking QEMU guest agents), `--pretty`. About 5 s per server.
