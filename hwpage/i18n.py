@@ -70,6 +70,9 @@ PL = {
     "Driver": "Sterownik",
     "Bridge": "Mostek",
     "Location": "Gdzie",
+    "Place": "Lokalizacja",
+    "rack {rack}": "szafa {rack}",
+    "No location": "Bez lokalizacji",
     "State": "Stan",
     "Members": "Członkowie",
     "Class": "Klasa",
@@ -102,6 +105,7 @@ PL = {
     # plural forms: (1, 2-4, 5+)
     "{n} interfaces": ("{n} interfejs", "{n} interfejsy", "{n} interfejsów"),
     "{n} devices": ("{n} urządzenie", "{n} urządzenia", "{n} urządzeń"),
+    "{n} servers": ("{n} serwer", "{n} serwery", "{n} serwerów"),
     "warnings: {n}": "uwagi: {n}",
     "disks: {n}": "dysków: {n}",
     "data from {when}": "dane z {when}",

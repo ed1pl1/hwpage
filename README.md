@@ -9,7 +9,10 @@ and one static, searchable HTML page shows what exactly is inside every machine.
 
 ## What it shows
 
-- **server cards** with warnings: SMART failed, reallocated/pending sectors, CRC errors, hot disks, worn-out SSDs, stale data
+- **a tree of places**: site › location (floor, room…) › rack › servers, from hosts.yml or read from NetBox; every
+  level folds, and shows its server count and warnings
+- **one line per server**, with model, CPU, RAM, disks, data age and warnings: SMART failed, reallocated/pending
+  sectors, CRC errors, hot disks, worn-out SSDs, stale data
 - **system**: vendor, model, serial number, motherboard, BIOS, OS, kernel, Proxmox VE version
 - **CPU** and **RAM per slot**: vendor, part number, serial number, clock, empty slots
 - **disks**: model, serial number, firmware, interface and USB port, role (ZFS pool, LVM VG, Ceph OSD, mdraid, mount point),
@@ -19,7 +22,8 @@ and one static, searchable HTML page shows what exactly is inside every machine.
 - **USB devices**, and on Proxmox VE the **VMs and containers** of each node
 - search (model, serial number, MAC, slot…), expand/collapse, light/dark theme, English or Polish
 
-Why not something else: Scrutiny shows SMART only; NetBox is an inventory without hardware details;
+Why not something else: Scrutiny shows SMART only; NetBox is an inventory without hardware details (hwpage can read
+the places from it, and its reports can feed it);
 hw-probe uploads your data to a public database; hardinfo2 is a desktop application.
 
 ## Quick start
@@ -97,9 +101,32 @@ With a non-root user, add `user ALL=(root) NOPASSWD: /usr/local/sbin/hwpage-coll
 | `python` | `python3` | interpreter for `push` |
 | `timeout` | `300` | seconds per host |
 | `ssh_options` | `[]` | extra `ssh -o` options |
+| `site` | | where the server stands: place, e.g. a town or a building |
+| `location` | | room inside the site; `/` nests, e.g. `Floor 1/Server room` |
+| `rack` | | rack, optional |
+| `netbox_name` | `name` | device name in NetBox, when it differs |
 
 Every key can be set under `defaults:` or per host. A host that fails keeps its previous data; the page shows its age
 and warns after `--stale-days` (default 8).
+
+### Places and NetBox
+
+The page groups servers by site and location. These come from hosts.yml, or – when you keep your inventory in
+[NetBox](https://netbox.dev) – from NetBox, which then is the source of truth: hwpage reads the device with the host's
+name, its site, location with all parent locations, and rack. Hosts that NetBox does not know fall back to hosts.yml.
+hwpage only reads from NetBox; a read-only API token is enough.
+
+```yaml
+netbox:
+  url: https://netbox.example.lan
+  token_file: /config/netbox-token   # or the HWPAGE_NETBOX_TOKEN environment variable
+  # link_url: https://netbox.example.lan   # address for the "NetBox" links on the page, when it differs from url
+  # ca: /config/ca.crt               # private CA
+  # verify: false                    # skip TLS verification
+```
+
+`hwpage fetch` and `hwpage run` save the places to `data/places.json`; `hwpage places` refreshes only them. If NetBox
+cannot be reached, each host keeps its previous place.
 
 ## Collector output
 

@@ -9,7 +9,7 @@ import re
 import shutil
 import sys
 
-from . import __version__
+from . import __version__, places as places_mod
 from .i18n import translator
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -135,7 +135,15 @@ class Page:
 
     # ------------------------------------------------------------ one server
 
-    def node(self, inv):
+    def place_text(self, p):
+        if not p:
+            return ""
+        txt = " › ".join(x for x in [p.get("site")] + list(p.get("location") or []) if x)
+        if p.get("rack"):
+            txt += (", " if txt else "") + self.t("rack {rack}", rack=p["rack"])
+        return txt
+
+    def node(self, inv, place=None):
         t = self.t
         lshw = inv.get("lshw") or {}
         nodes = list(walk(lshw))
@@ -152,7 +160,9 @@ class Page:
             ("Board serial", E(clean(core.get("serial")))),
             ("BIOS", E(" ".join(x for x in (fw.get("vendor"), fw.get("version")) if x))), ("BIOS date", E(fw.get("date"))),
             ("Operating system", E(osinfo.get("name"))), ("Kernel", E(osinfo.get("kernel"))),
-            ("Proxmox VE", E(osinfo.get("pve_version"))), ("Collector", E(inv.get("collector")))])
+            ("Proxmox VE", E(osinfo.get("pve_version"))), ("Collector", E(inv.get("collector"))),
+            ("Place", (E(self.place_text(place)) + (' <a href="%s">NetBox</a>' % E(place["url"]) if (place or {}).get("url") else "")
+                       if place else ""))])
 
         # --- CPU
         cpus = [n for n in nodes if n.get("class") == "processor" and n.get("product")]
@@ -327,31 +337,63 @@ class Page:
         return {"host": inv.get("host") or inv["_name"], "id": inv["_name"],
                 "model": (model_of(lshw.get("vendor"), lshw.get("product")) if clean(lshw.get("product"))
                           else model_of(core.get("vendor"), core.get("product"))),  # no DMI product: show the board
-                "cpu": cpu0, "ram": ram_extra,
+                "cpu": cpu0, "ram": ram_extra, "place": self.place_text(place),
                 "disks": len(disk_rows), "warn": warn, "when": when}, body
 
     # ------------------------------------------------------------ whole page
 
-    def render(self, invs, title):
+    def node_html(self, s, body):
         t = self.t
-        cards, sections = [], []
-        for inv in invs:
-            s, body = self.node(inv)
-            st = badge(t("warnings: {n}", n=len(s["warn"])), "warn") if s["warn"] else badge("OK", "ok")
-            cards.append('<a class="card" href="#%s">%s<div><b>%s</b> %s<div>%s</div><div class="muted">%s</div>'
-                         '<div class="muted">%s · %s</div></div></a>'
-                         % (E(s["id"]), icon("computer", "icl"), E(s["host"]), st, E(s["model"]), E(s["cpu"]),
-                            E(s["ram"]), E(t("disks: {n}", n=s["disks"]))))
-            warn = ('<ul class="warn">' + "".join("<li>%s</li>" % E(w) for w in s["warn"]) + "</ul>") if s["warn"] else ""
-            sections.append('<details class="node" id="%s" open><summary>%s<span class="nh">%s</span>'
-                            '<span class="extra">%s · %s</span>%s</summary>%s%s</details>'
-                            % (E(s["id"]), icon("computer", "icl"), E(s["host"]), E(s["model"]),
-                               E(t("data from {when}", when=s["when"])), st, warn, body))
+        st = badge(t("warnings: {n}", n=len(s["warn"])), "warn") if s["warn"] else badge("OK", "ok")
+        warn = ('<ul class="warn">' + "".join("<li>%s</li>" % E(w) for w in s["warn"]) + "</ul>") if s["warn"] else ""
+        line2 = " · ".join(E(x) for x in (s["cpu"], s["ram"], t("disks: {n}", n=s["disks"]),
+                                          t("data from {when}", when=s["when"])) if x)
+        return ('<details class="node" id="%s"><summary>%s<div class="nt"><div><span class="nh">%s</span> %s '
+                '<span class="extra">%s</span></div><div class="muted">%s</div></div></summary>%s%s</details>'
+                % (E(s["id"]), icon("computer", "icl"), E(s["host"]), st, E(s["model"]), line2, warn, body))
+
+    def render(self, invs, title, places=None):
+        t = self.t
+        places = places or {}
+        # tree: site > location > … > rack > servers; servers without a place in their own branch
+        tree = {"kids": {}, "nodes": []}
+        grouped = any(places.get(inv["_name"]) for inv in invs)
+        for inv in sorted(invs, key=lambda i: i["_name"]):
+            s, body = self.node(inv, places.get(inv["_name"]))
+            item = (s, self.node_html(s, body))
+            p = places.get(inv["_name"])
+            path = ([p.get("site") or t("No location")] + list(p.get("location") or [])
+                    + ([t("rack {rack}", rack=p["rack"])] if p.get("rack") else [])) if p else [t("No location")]
+            br = tree
+            for name in (path if grouped else []):
+                br = br["kids"].setdefault(name, {"kids": {}, "nodes": []})
+            br["nodes"].append(item)
+
+        def count(br):
+            n, w = len(br["nodes"]), sum(1 for s, _ in br["nodes"] if s["warn"])
+            for k in br["kids"].values():
+                kn, kw = count(k)
+                n, w = n + kn, w + kw
+            return n, w
+
+        def html_of(br, depth):
+            out = "".join(h for _, h in br["nodes"])
+            for name in sorted(br["kids"], key=lambda x: (x == t("No location"), x.lower())):
+                k = br["kids"][name]
+                n, w = count(k)
+                extra = E(t("{n} servers", n=n)) + (" " + badge(t("warnings: {n}", n=w), "warn") if w else "")
+                out += ('<details class="place d%d" open><summary>%s<span class="pn">%s</span><span class="extra">%s</span>'
+                        '</summary><div class="pbody">%s</div></details>'
+                        % (depth, icon("devices"),
+                           E(name), extra, html_of(k, depth + 1)))
+            return out
+
+        nodes_html = html_of(tree, 0)
         with open(os.path.join(HERE, "template.html"), encoding="utf-8") as f:
             tpl = f.read()
         values = {
             "LANG": t.lang, "TITLE": E(title or t("Server hardware")),
-            "CARDS": "".join(cards), "NODES": "".join(sections) or '<p class="muted">%s</p>' % E(t("no data")),
+            "NODES": nodes_html or '<p class="muted">%s</p>' % E(t("no data")),
             "NOW": E(datetime.datetime.now().strftime("%Y-%m-%d %H:%M")), "VERSION": __version__,
         }
         values.update({k: E(v) for k, v in t.ui().items()})
@@ -367,6 +409,8 @@ def load(datadir):
         except (OSError, ValueError) as e:
             print("hwpage build: skipping %s: %s" % (f, e), file=sys.stderr)
             continue
+        if os.path.basename(f) == places_mod.FILE:
+            continue
         if not isinstance(d, dict) or "schema" not in d:
             print("hwpage build: skipping %s: not a hwpage-collect report" % f, file=sys.stderr)
             continue
@@ -377,7 +421,7 @@ def load(datadir):
 
 def build(datadir, outdir, lang="en", title=None, stale_days=8):
     invs = load(datadir)
-    page = Page(lang, stale_days).render(invs, title)
+    page = Page(lang, stale_days).render(invs, title, places_mod.load(datadir))
     os.makedirs(outdir, exist_ok=True)
     icons = os.path.join(outdir, "icons")
     os.makedirs(icons, exist_ok=True)

@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -11,7 +12,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from hwpage import build, config, fetch, i18n  # noqa: E402
+from hwpage import build, config, fetch, i18n, places  # noqa: E402
 
 DEMO = os.path.join(ROOT, "examples", "demo")
 
@@ -101,6 +102,113 @@ class TestCollector(unittest.TestCase):
         self.assertEqual(d["schema"], 1)
         for k in ("host", "os", "lsblk", "disks", "smart", "pci", "nics", "usb", "missing"):
             self.assertIn(k, d)
+
+
+class FakeNetBox:
+    """Minimal NetBox API on localhost: devices and nested locations."""
+    LOCS = [{"id": 1, "name": "0K", "parent": None}, {"id": 2, "name": "Suterena", "parent": {"id": 1}}]
+    DEVS = {"node1": {"name": "node1", "site": {"name": "Rzepin"}, "location": {"id": 2, "name": "Suterena"},
+                      "rack": None, "display_url": "http://nb/dcim/devices/1/"}}
+
+    def __enter__(self):
+        import http.server
+        import threading
+        import urllib.parse
+        outer = self
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                u = urllib.parse.urlparse(self.path)
+                q = urllib.parse.parse_qs(u.query)
+                outer.auth = self.headers.get("Authorization")
+                if u.path == "/api/dcim/locations/":
+                    res = outer.LOCS
+                elif u.path == "/api/dcim/devices/":
+                    res = [outer.DEVS[q["name"][0]]] if q["name"][0] in outer.DEVS else []
+                else:
+                    self.send_error(404)
+                    return
+                body = json.dumps({"results": res}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+
+        self.srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.url = "http://127.0.0.1:%d" % self.srv.server_port
+        return self
+
+    def __exit__(self, *a):
+        self.srv.shutdown()
+
+
+class TestPlaces(unittest.TestCase):
+    def hosts(self):
+        return [dict(config.DEFAULTS, host="node1", name="node1"),
+                dict(config.DEFAULTS, host="node2", name="node2", site="Kutno", location="1K/Biuro", rack="R1"),
+                dict(config.DEFAULTS, host="node3", name="node3")]
+
+    def test_config_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(places.update(self.hosts(), None, d), 0)
+            p = places.load(d)
+            self.assertEqual(sorted(p), ["node2"])
+            self.assertEqual(p["node2"]["location"], ["1K", "Biuro"])
+
+    def test_netbox_first_then_config(self):
+        with tempfile.TemporaryDirectory() as d, FakeNetBox() as nb:
+            tok = os.path.join(d, "token")
+            with open(tok, "w") as f:
+                f.write("nbt_abc.def\n")
+            self.assertEqual(places.update(self.hosts(), {"url": nb.url, "token_file": tok,
+                                                          "link_url": "https://netbox.example/"}, d), 0)
+            self.assertEqual(nb.auth, "Bearer nbt_abc.def")
+            p = places.load(d)
+            self.assertEqual((p["node1"]["site"], p["node1"]["location"], p["node1"]["source"]),
+                             ("Rzepin", ["0K", "Suterena"], "netbox"))
+            self.assertEqual(p["node1"]["url"], "https://netbox.example/dcim/devices/1/")
+            self.assertEqual(p["node2"]["source"], "config")  # not in NetBox -> hosts.yml
+            self.assertNotIn("node3", p)
+
+    def test_netbox_down_keeps_previous(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "places.json"), "w") as f:
+                json.dump({"node1": {"site": "Old", "location": [], "rack": None, "source": "netbox"}}, f)
+            rc = places.update(self.hosts()[:1], {"url": "http://127.0.0.1:9", "token": "x", "timeout": 2}, d)
+            self.assertEqual(rc, 1)
+            self.assertEqual(places.load(d)["node1"]["site"], "Old")
+
+    def test_config_netbox_section(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "hosts.yml")
+            with open(p, "w") as f:
+                f.write("netbox:\n  url: https://nb.example\n  token_file: /x\ndefaults:\n  site: A\n"
+                        "hosts:\n  - host: a\n    location: F1/R2\n")
+            hosts, nb = config.load_config(p)
+            self.assertEqual(nb["url"], "https://nb.example")
+            self.assertEqual((hosts[0]["site"], hosts[0]["location"]), ("A", "F1/R2"))
+            with open(p, "w") as f:
+                f.write("netbox:\n  url: x\n  password: y\nhosts:\n  - a\n")
+            with self.assertRaises(config.ConfigError):
+                config.load_config(p)
+
+    def test_page_grouped(self):
+        with tempfile.TemporaryDirectory() as d:
+            for n in ("node1", "node2", "node3"):
+                shutil.copy(os.path.join(DEMO, n + ".json"), d)
+            places.update(self.hosts(), None, d)
+            build.build(d, os.path.join(d, "www"), lang="pl", stale_days=100000)
+            page = open(os.path.join(d, "www", "index.html"), encoding="utf-8").read()
+            self.assertEqual(re.findall(r'class="pn">([^<]+)', page),
+                             ["Kutno", "1K", "Biuro", "szafa R1", "Bez lokalizacji"])
+            self.assertIn("5 serwerów", "".join(i18n.translator("pl")("{n} servers", n=5)))
+            self.assertNotIn('class="card"', page)
+            self.assertIn("szafa R1", page)
+            self.assertEqual(re.findall(r'class="nh">([^<]+)', page), ["node2", "node1", "node3"])
 
 
 if __name__ == "__main__":

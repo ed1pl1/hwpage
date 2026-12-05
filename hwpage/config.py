@@ -8,7 +8,10 @@ comments, quoted strings, numbers and booleans).
 import re
 
 DEFAULTS = {"user": "root", "port": None, "identity": None, "jump": None, "command": "hwpage-collect",
-            "push": False, "sudo": False, "python": "python3", "timeout": 300, "ssh_options": []}
+            "push": False, "sudo": False, "python": "python3", "timeout": 300, "ssh_options": [],
+            # where the server stands (used when NetBox is not configured or does not know the device)
+            "site": None, "location": None, "rack": None, "netbox_name": None}
+NETBOX_KEYS = {"url", "link_url", "token_file", "token", "ca", "verify", "timeout"}
 
 
 class ConfigError(Exception):
@@ -130,6 +133,11 @@ def parse_yaml(text):
 
 
 def load_hosts(path):
+    return load_config(path)[0]
+
+
+def load_config(path):
+    """hosts.yml -> (hosts, netbox settings or None)."""
     with open(path) as f:
         doc = parse_yaml(f.read()) or {}
     if isinstance(doc, list):
@@ -162,4 +170,11 @@ def load_hosts(path):
         if isinstance(c["ssh_options"], str):
             c["ssh_options"] = [c["ssh_options"]]
         hosts.append(c)
-    return hosts
+    netbox = doc.get("netbox") if isinstance(doc, dict) else None
+    if netbox is not None:
+        if not isinstance(netbox, dict) or not netbox.get("url"):
+            raise ConfigError("netbox: needs 'url'")
+        unknown = set(netbox) - NETBOX_KEYS
+        if unknown:
+            raise ConfigError("netbox: unknown keys: %s" % ", ".join(sorted(unknown)))
+    return hosts, netbox

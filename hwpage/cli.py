@@ -3,7 +3,7 @@ import argparse
 import sys
 
 from . import __version__
-from .config import ConfigError, load_hosts
+from .config import ConfigError, load_config
 from .i18n import LANGS
 
 
@@ -28,6 +28,9 @@ def main(argv=None):
         p.add_argument("--stale-days", type=float, default=8, help="warn when a server's data is older (default: 8)")
 
     fetch_args(sub.add_parser("fetch", help="run hwpage-collect on every host over SSH, save data/<host>.json"))
+    p = sub.add_parser("places", help="refresh only data/places.json (site/location/rack from NetBox or hosts.yml)")
+    p.add_argument("-c", "--config", default="hosts.yml", help="hosts file (default: hosts.yml)")
+    p.add_argument("-d", "--data", default="data", help="data directory (default: data)")
     build_args(sub.add_parser("build", help="build www/index.html from data/*.json"))
     p = sub.add_parser("run", help="fetch, then build")
     fetch_args(p)
@@ -42,15 +45,19 @@ def main(argv=None):
         return collector.main()
     a = ap.parse_args(argv)
 
-    if a.cmd in ("fetch", "run"):
-        from .fetch import fetch
+    if a.cmd in ("fetch", "run", "places"):
+        from . import places
         try:
-            hosts = load_hosts(a.config)
+            hosts, netbox = load_config(a.config)
         except (OSError, ConfigError) as e:
             print("hwpage: %s" % e, file=sys.stderr)
             return 2
-        rc = fetch(hosts, a.data, a.jobs, a.only)
-        if a.cmd == "fetch":
+        rc = 0
+        if a.cmd != "places":
+            from .fetch import fetch
+            rc = fetch(hosts, a.data, a.jobs, a.only)
+        rc = places.update(hosts, netbox, a.data) or rc
+        if a.cmd in ("fetch", "places"):
             return rc
         # run: build even if some hosts failed – their old data stays on the page, marked by age
     from .build import build

@@ -1,0 +1,5 @@
+{
+ "node1": {"site": "Main office", "location": ["Floor 0", "Server room"], "rack": "R1", "source": "config"},
+ "node2": {"site": "Main office", "location": ["Floor 0", "Server room"], "rack": "R1", "source": "config"},
+ "node3": {"site": "Main office", "location": ["Floor 1", "Lab"], "rack": null, "source": "config"}
+}
