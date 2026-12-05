@@ -1,0 +1,391 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Build: data/*.json (from hwpage-collect) -> one static, searchable index.html."""
+import datetime
+import glob
+import html
+import json
+import os
+import re
+import shutil
+import sys
+
+from . import __version__
+from .i18n import translator
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PLACEHOLDER = re.compile(r"to be filled|default string|system product name|system version|not specified|"
+                         r"^none$|^0+$|o\.e\.m", re.I)
+TEMP_WARN, TEMP_BAD = 55, 65   # °C
+WEAR_WARN = 90                 # % of rated endurance used
+
+
+def E(x):
+    return html.escape("" if x is None else str(x))
+
+
+def clean(x):
+    return "" if x is None or PLACEHOLDER.search(str(x)) else str(x).replace("(To Be Filled By O.E.M.)", "").strip()
+
+
+def model_of(vendor, product):
+    v, p = clean(vendor), clean(product)
+    return p if v and p.lower().startswith(v.split()[0].lower()) else ("%s %s" % (v, p)).strip()
+
+
+def walk(n):
+    yield n
+    for c in n.get("children", []) or []:
+        yield from walk(c)
+
+
+def size(b, dec=0, si=False):
+    if not b:
+        return ""
+    b = float(b)
+    if si:
+        return "%.1f TB" % (b / 1e12) if b >= 1e12 else "%.0f GB" % (b / 1e9)
+    return "%.*f GiB" % (dec, b / 2 ** 30)
+
+
+def hz(v):
+    return "%.0f MHz" % (int(v) / 1e6) if v else ""
+
+
+def mbps(v):
+    """Link speed in Mbit/s (number or string) -> '2.5 Gbit/s' / '480 Mbit/s'."""
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return ""
+    if v <= 0:
+        return ""
+    return "%g Gbit/s" % (v / 1000) if v >= 1000 else "%g Mbit/s" % v
+
+
+def thousands(n):
+    return "{:,}".format(n).replace(",", " ")
+
+
+def icon(name, cls="ic"):
+    return '<img class="%s" src="icons/%s.svg" alt="">' % (cls, name)
+
+
+def badge(text, kind):
+    return '<span class="b %s">%s</span>' % (kind, E(text))
+
+
+def first(x):
+    return x[0] if isinstance(x, list) and x else x
+
+
+class Page:
+    def __init__(self, lang, stale_days):
+        self.t = translator(lang)
+        self.stale_days = stale_days
+
+    # ------------------------------------------------------------ html helpers
+
+    def table(self, head, rows, cls=""):
+        if not rows:
+            return '<p class="muted">%s</p>' % E(self.t("no data"))
+        h = "".join("<th>%s</th>" % E(self.t(x)) for x in head)
+        r = "".join("<tr>" + "".join("<td>%s</td>" % c for c in row) + "</tr>" for row in rows)
+        return '<div class="tw"><table class="%s"><thead><tr>%s</tr></thead><tbody>%s</tbody></table></div>' % (cls, h, r)
+
+    def section(self, ic, title, body, extra="", open_=True):
+        return ('<details class="sec"%s><summary>%s<span>%s</span><span class="extra">%s</span></summary>'
+                '<div class="body">%s</div></details>' % (" open" if open_ else "", icon(ic), E(self.t(title)), extra, body))
+
+    def kv(self, pairs):
+        return '<dl class="kv">' + "".join("<dt>%s</dt><dd>%s</dd>" % (E(self.t(k)), v)
+                                           for k, v in pairs if v not in ("", None)) + "</dl>"
+
+    # ------------------------------------------------------------ SMART
+
+    def smart_info(self, s):
+        t = self.t
+        d = s.get("data", {}) or {}
+        nv = d.get("nvme_smart_health_information_log", {}) or {}
+        attrs = {a["id"]: a for a in (d.get("ata_smart_attributes", {}) or {}).get("table", []) if "id" in a}
+
+        def raw(i):
+            return attrs.get(i, {}).get("raw", {}).get("value")
+
+        written = ""
+        if nv.get("data_units_written"):
+            written = size(nv["data_units_written"] * 512000, si=True)
+        elif raw(241) is not None:
+            written = size(raw(241) * (d.get("logical_block_size") or 512), si=True)
+        wear = nv.get("percentage_used")
+        if wear is None and (d.get("endurance_used") or {}).get("current_percent") is not None:
+            wear = d["endurance_used"]["current_percent"]
+        problems = []
+        for i, name in ((5, "reallocated"), (197, "pending"), (198, "uncorrectable"), (199, "CRC errors")):
+            if raw(i):
+                problems.append("%s: %s" % (t(name), raw(i)))
+        if nv.get("media_errors"):
+            problems.append("%s: %s" % (t("media errors"), nv["media_errors"]))
+        if nv.get("critical_warning"):
+            problems.append("critical warning: %s" % nv["critical_warning"])
+        return {"ok": (d.get("smart_status") or {}).get("passed"), "hours": (d.get("power_on_time") or {}).get("hours"),
+                "temp": (d.get("temperature") or {}).get("current"), "written": written, "wear": wear,
+                "problems": problems, "fw": d.get("firmware_version"), "model": d.get("model_name"),
+                "serial": d.get("serial_number"), "family": d.get("model_family"),
+                "iface": ((d.get("interface_speed") or {}).get("current") or {}).get("string")}
+
+    # ------------------------------------------------------------ one server
+
+    def node(self, inv):
+        t = self.t
+        lshw = inv.get("lshw") or {}
+        nodes = list(walk(lshw))
+        osinfo = inv.get("os") or {}
+        warn = []
+
+        # --- system, board, BIOS
+        core = next((n for n in nodes if n.get("id") == "core"), {})
+        fw = next((n for n in nodes if n.get("id") == "firmware"), {})
+        sysinfo = self.kv([
+            ("Vendor", E(clean(lshw.get("vendor")))), ("Model", E(clean(lshw.get("product")))),
+            ("Serial number", E(clean(lshw.get("serial")))), ("Chassis", E((lshw.get("configuration") or {}).get("chassis"))),
+            ("Motherboard", E(" ".join(x for x in (clean(core.get("vendor")), clean(core.get("product"))) if x))),
+            ("Board serial", E(clean(core.get("serial")))),
+            ("BIOS", E(" ".join(x for x in (fw.get("vendor"), fw.get("version")) if x))), ("BIOS date", E(fw.get("date"))),
+            ("Operating system", E(osinfo.get("name"))), ("Kernel", E(osinfo.get("kernel"))),
+            ("Proxmox VE", E(osinfo.get("pve_version"))), ("Collector", E(inv.get("collector")))])
+
+        # --- CPU
+        cpus = [n for n in nodes if n.get("class") == "processor" and n.get("product")]
+        cpu_rows = []
+        for c in cpus:
+            cf = c.get("configuration", {}) or {}
+            cpu_rows.append([E(c.get("product")), E("%s / %s" % (cf.get("cores", "?"), cf.get("threads", "?"))),
+                             E(hz(c.get("capacity"))), E(c.get("slot")), E(cf.get("microcode"))])
+        cpu_html = self.table(["Model", "Cores / threads", "Max clock", "Socket", "Microcode"], cpu_rows)
+
+        # --- RAM
+        banks = [n for n in nodes if n.get("class") == "memory" and str(n.get("id", "")).startswith("bank")]
+        sysmem = next((n for n in nodes if n.get("class") == "memory" and n.get("description") == "System Memory"), {})
+        ram_rows, used = [], 0
+        for b in sorted(banks, key=lambda x: x.get("slot", "")):
+            empty = "[empty]" in (b.get("description") or "")
+            used += not empty
+            desc = (b.get("description") or "").replace("[empty]", "").strip()
+            ram_rows.append([E(b.get("slot")), badge(t("empty"), "muted") if empty else E(size(b.get("size"))), E(desc),
+                             "" if empty else E(clean(b.get("vendor"))), "" if empty else E(clean(b.get("product"))),
+                             "" if empty else E(clean(b.get("serial"))), "" if empty else E(hz(b.get("clock")))])
+        ram_total = size(sysmem.get("size")) or size(sum(b.get("size") or 0 for b in banks))
+        ram_extra = t("{size} · {used} of {slots} slots used", size=ram_total, used=used, slots=len(banks)) if banks else ram_total
+        ram_html = self.table(["Slot", "Size", "Type", "Vendor", "Part number", "Serial number", "Clock"], ram_rows)
+
+        # --- disks: lsblk + smartctl + roles/USB port from the collector
+        smart_by_dev = {s["device"].replace("/dev/", ""): s for s in inv.get("smart", [])}
+        dinfo = {d["name"]: d for d in inv.get("disks", [])}
+        disk_rows = []
+        for b in inv.get("lsblk", []):
+            name = b.get("name", "")
+            if name not in dinfo:
+                continue
+            di = dinfo[name]
+            s = smart_by_dev.get(name) or smart_by_dev.get(re.sub(r"n\d+$", "", name))
+            si = self.smart_info(s) if s else {}
+            tran = (b.get("tran") or "").upper()
+            if di.get("usb_port"):
+                tran += " (%s %s)" % (t("port"), di["usb_port"])
+            if si.get("ok") is True:
+                st = badge("OK", "ok")
+            elif si.get("ok") is False:
+                st = badge("FAILED", "bad")
+                warn.append("%s: SMART FAILED" % name)
+            else:
+                st = badge(t("n/a"), "muted")
+            if si.get("problems"):
+                st += " " + badge(", ".join(si["problems"]), "warn")
+                warn.append("%s: %s" % (name, ", ".join(si["problems"])))
+            temp, temp_html = si.get("temp"), ""
+            if temp is not None:
+                temp_html = badge("%s °C" % temp, "bad" if temp >= TEMP_BAD else "warn" if temp >= TEMP_WARN else "plain")
+                if temp >= TEMP_BAD:
+                    warn.append("%s: %s °C" % (name, temp))
+            wear = si.get("wear")
+            wear_html = ""
+            if wear is not None:
+                wear_html = badge("%s %%" % wear, "warn") if wear >= WEAR_WARN else E("%s %%" % wear)
+                if wear >= WEAR_WARN:
+                    warn.append("%s: %s %s %%" % (name, t("wear"), wear))
+            usb = "USB" in tran
+            ic = "media-usb" if usb else "chip" if name.startswith("nvme") else "hdd"
+            fam = '<div class="muted">%s</div>' % E(si["family"]) if si.get("family") else ""
+            iface = '<div class="muted">%s</div>' % E(si["iface"]) if si.get("iface") else ""
+            disk_rows.append([icon(ic, "ics") + E(name), E(si.get("model") or b.get("model")) + fam,
+                              E(si.get("serial") or b.get("serial")), E(si.get("fw") or b.get("rev")),
+                              E(size(b.get("size"), si=True)), E(tran) + iface, E(", ".join(di.get("roles") or [])), st,
+                              E(thousands(si["hours"]) if si.get("hours") is not None else ""), temp_html, wear_html,
+                              E(si.get("written"))])
+        disk_html = self.table(["Disk", "Model", "Serial number", "Firmware", "Size", "Interface", "Role", "SMART",
+                                "Power-on hours", "Temp.", "Wear", "Written"], disk_rows)
+
+        # --- network: lshw cards + state/speed/IP/USB port from the collector
+        nics = {n["name"]: n for n in inv.get("nics", [])}
+        net_rows, seen = [], set()
+
+        def net_row(name, product, vendor, mac, cf, capacity, businfo):
+            n = nics.get(name, {})
+            seen.add(name)
+            now = mbps(n.get("speed_mbps")) or (cf.get("speed") or "")
+            cap = "%g Gbit/s" % (capacity / 1e9) if capacity else ""
+            if cap and n.get("speed_mbps") and n["speed_mbps"] * 1e6 > capacity:
+                cap = ""  # lshw reports a lower capacity than the negotiated speed (USB NICs)
+            up = n.get("state") == "up" or (not n and cf.get("link") == "yes")
+            link = badge("up", "ok") if up else badge("down", "muted")
+            master = n.get("master") or ""
+            ips = n.get("ipv4") or (nics.get(master, {}).get("ipv4") if master else []) or []
+            where = "USB %s %s" % (t("port"), n["usb_port"]) if n.get("usb_port") else businfo or ""
+            ic = "wireless" if n.get("kind") == "wireless" or cf.get("wireless") else \
+                "media-usb" if n.get("usb_port") else "network-interface"
+            net_rows.append([icon(ic, "ics") + E(name), E(product) + '<div class="muted">%s</div>' % E(vendor), E(mac),
+                             link, E(now), E(cap), E(cf.get("driver") or n.get("driver")), E(cf.get("firmware")),
+                             E(master), E(", ".join(ips)), E(where)])
+
+        for n in nodes:
+            if n.get("class") != "network" or not n.get("logicalname"):
+                continue
+            name = first(n["logicalname"])
+            cf = n.get("configuration", {}) or {}
+            nic = nics.get(name, {})
+            prod = n.get("product") or (t("USB network adapter") + " (%s)" % cf.get("driver", "") if nic.get("usb_port") else "")
+            net_row(name, prod, n.get("vendor"), n.get("serial") or nic.get("mac"), cf, n.get("capacity"), n.get("businfo"))
+        for name, n in sorted(nics.items()):  # physical NICs lshw did not see
+            if name not in seen and n.get("kind") in ("physical", "wireless"):
+                net_row(name, t("USB network adapter") if n.get("usb_port") else "", "", n.get("mac"), {}, None, "")
+        virt = [[E(n["name"]), E(t(n.get("kind"))), badge(n.get("state") or "?", "ok" if n.get("state") == "up" else "muted"),
+                 E(", ".join(sorted(m for m, x in nics.items() if x.get("master") == n["name"]))),
+                 E(", ".join(n.get("ipv4") or [])), E(n.get("mac"))]
+                for n in inv.get("nics", []) if n.get("kind") in ("bridge", "bond", "vlan", "virtual")]
+        net_html = self.table(["Interface", "Card", "MAC", "Link", "Speed", "Max.", "Driver", "Firmware", "Bridge", "IP",
+                               "Location"], net_rows)
+        if virt:
+            net_html += ('<details class="sub"><summary>%s (%d)</summary>%s</details>'
+                         % (E(t("Bridges, bonds, VLANs and tunnels")), len(virt),
+                            self.table(["Interface", "Type", "State", "Members", "IP", "MAC"], virt)))
+
+        # --- PCI / PCIe
+        pci_rows = []
+        for p in inv.get("pci", []):
+            if not p.get("link_now") and not p.get("link_max"):
+                continue
+            lw = E(p.get("link_now", ""))
+            if p.get("downgraded") or (p.get("link_now") and p.get("link_max") and p["link_now"] != p["link_max"]):
+                lw += " " + badge(t("below max."), "warn")
+            pci_rows.append([E(p.get("slot")), E(p.get("class")), E(p.get("device")), lw, E(p.get("link_max")),
+                             E(p.get("driver"))])
+        pci_all = [[E(p.get("slot")), E(p.get("class")), E(p.get("device")), E(p.get("subsystem")), E(p.get("driver"))]
+                   for p in inv.get("pci", [])]
+        pci_html = (self.table(["Slot", "Class", "Device", "Link now", "Link max.", "Driver"], pci_rows)
+                    + '<details class="sub"><summary>%s (%d)</summary>' % (E(t("All PCI devices")), len(pci_all))
+                    + self.table(["Slot", "Class", "Device", "Subsystem", "Driver"], pci_all) + "</details>")
+
+        # --- USB
+        usb_rows = [[E(u.get("port")), E(u.get("id")), E(u.get("manufacturer")), E(u.get("product")), E(u.get("serial")),
+                     E(mbps(u.get("speed_mbps"))), E(u.get("driver"))]
+                    for u in sorted(inv.get("usb", []), key=lambda x: [int(p) for p in re.findall(r"\d+", x.get("port", ""))])]
+        usb_html = self.table(["Port", "ID", "Vendor", "Device", "Serial number", "Speed", "Driver"], usb_rows)
+
+        # --- Proxmox guests (only when the collector found pvesh)
+        guests_html = ""
+        if "guests" in inv:
+            g_rows = [[E(g.get("vmid")), E("VM" if g.get("kind") == "qemu" else "LXC"), E(g.get("name")),
+                       badge(g.get("status", ""), "ok" if g.get("status") == "running" else "muted"), E(g.get("cpus")),
+                       E("%g GiB" % round((g.get("maxmem_mb") or 0) / 1024, 1)), E("%s GB" % g.get("maxdisk_gb")),
+                       E(", ".join(i["ip"] for i in g.get("ips", [])))] for g in inv["guests"]]
+            guests_html = self.section("computer", "Virtual machines and containers",
+                                       self.table(["VMID", "Type", "Name", "State", "vCPU", "RAM", "Disk", "IP"], g_rows),
+                                       E(len(g_rows)), False)
+
+        # --- data age
+        age_days, when = None, inv.get("collected_at") or ""
+        try:
+            ts = datetime.datetime.fromisoformat(when)
+            age_days = (datetime.datetime.now(ts.tzinfo) - ts).total_seconds() / 86400
+            when = ts.astimezone().strftime("%Y-%m-%d %H:%M")  # same zone as "generated"
+        except (TypeError, ValueError):
+            pass
+        if age_days is not None and age_days > self.stale_days:
+            warn.insert(0, t("data is {n} days old", n=int(age_days)))
+        if inv.get("missing"):
+            warn.append(t("missing tools on the server: {tools}", tools=", ".join(inv["missing"])))
+
+        cpu0 = cpus[0].get("product", "") if cpus else ""
+        body = (self.section("dmi", "System, board, BIOS", sysinfo)
+                + self.section("processor", "Processor", cpu_html, E(cpu0))
+                + self.section("memory", "Memory", ram_html, E(ram_extra))
+                + self.section("hdd", "Disks", disk_html, E(t("{n} pcs", n=len(disk_rows))))
+                + self.section("network-interface", "Network", net_html, E(t("{n} interfaces", n=len(net_rows))))
+                + self.section("pci", "PCI / PCIe", pci_html, "", False)
+                + self.section("usb", "USB", usb_html, E(t("{n} devices", n=len(usb_rows))), False)
+                + guests_html)
+        return {"host": inv.get("host") or inv["_name"], "id": inv["_name"],
+                "model": (model_of(lshw.get("vendor"), lshw.get("product")) if clean(lshw.get("product"))
+                          else model_of(core.get("vendor"), core.get("product"))),  # no DMI product: show the board
+                "cpu": cpu0, "ram": ram_extra,
+                "disks": len(disk_rows), "warn": warn, "when": when}, body
+
+    # ------------------------------------------------------------ whole page
+
+    def render(self, invs, title):
+        t = self.t
+        cards, sections = [], []
+        for inv in invs:
+            s, body = self.node(inv)
+            st = badge(t("warnings: {n}", n=len(s["warn"])), "warn") if s["warn"] else badge("OK", "ok")
+            cards.append('<a class="card" href="#%s">%s<div><b>%s</b> %s<div>%s</div><div class="muted">%s</div>'
+                         '<div class="muted">%s · %s</div></div></a>'
+                         % (E(s["id"]), icon("computer", "icl"), E(s["host"]), st, E(s["model"]), E(s["cpu"]),
+                            E(s["ram"]), E(t("disks: {n}", n=s["disks"]))))
+            warn = ('<ul class="warn">' + "".join("<li>%s</li>" % E(w) for w in s["warn"]) + "</ul>") if s["warn"] else ""
+            sections.append('<details class="node" id="%s" open><summary>%s<span class="nh">%s</span>'
+                            '<span class="extra">%s · %s</span>%s</summary>%s%s</details>'
+                            % (E(s["id"]), icon("computer", "icl"), E(s["host"]), E(s["model"]),
+                               E(t("data from {when}", when=s["when"])), st, warn, body))
+        with open(os.path.join(HERE, "template.html"), encoding="utf-8") as f:
+            tpl = f.read()
+        values = {
+            "LANG": t.lang, "TITLE": E(title or t("Server hardware")),
+            "CARDS": "".join(cards), "NODES": "".join(sections) or '<p class="muted">%s</p>' % E(t("no data")),
+            "NOW": E(datetime.datetime.now().strftime("%Y-%m-%d %H:%M")), "VERSION": __version__,
+        }
+        values.update({k: E(v) for k, v in t.ui().items()})
+        return re.sub(r"\{\{(\w+)\}\}", lambda m: values.get(m.group(1), m.group(0)), tpl)
+
+
+def load(datadir):
+    invs = []
+    for f in sorted(glob.glob(os.path.join(datadir, "*.json"))):
+        try:
+            with open(f, encoding="utf-8") as fh:
+                d = json.load(fh)
+        except (OSError, ValueError) as e:
+            print("hwpage build: skipping %s: %s" % (f, e), file=sys.stderr)
+            continue
+        if not isinstance(d, dict) or "schema" not in d:
+            print("hwpage build: skipping %s: not a hwpage-collect report" % f, file=sys.stderr)
+            continue
+        d["_name"] = os.path.splitext(os.path.basename(f))[0]
+        invs.append(d)
+    return invs
+
+
+def build(datadir, outdir, lang="en", title=None, stale_days=8):
+    invs = load(datadir)
+    page = Page(lang, stale_days).render(invs, title)
+    os.makedirs(outdir, exist_ok=True)
+    icons = os.path.join(outdir, "icons")
+    os.makedirs(icons, exist_ok=True)
+    for svg in glob.glob(os.path.join(HERE, "icons", "*.svg")):
+        shutil.copyfile(svg, os.path.join(icons, os.path.basename(svg)))
+    tmp = os.path.join(outdir, ".index.html.tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(page)
+    os.replace(tmp, os.path.join(outdir, "index.html"))
+    print("hwpage build: %d servers -> %s" % (len(invs), os.path.join(outdir, "index.html")))
+    return 0

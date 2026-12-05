@@ -1,0 +1,46 @@
+# hwpage behind oauth2-proxy with an OpenID Connect provider (Keycloak here; any OIDC works).
+# Only oauth2-proxy publishes a port; hwpage is reachable only through it.
+#
+# .env next to this file:
+#   OAUTH2_PROXY_CLIENT_SECRET=...            # from the OIDC client "hwpage"
+#   OAUTH2_PROXY_COOKIE_SECRET=...            # python3 -c 'import os,base64;print(base64.urlsafe_b64encode(os.urandom(32)).decode())'
+services:
+  hwpage:
+    image: ghcr.io/ed1pl1/hwpage:latest
+    restart: unless-stopped
+    environment:
+      HWPAGE_LANG: en
+    volumes:
+      - ./config:/config:ro
+      - hwpage-data:/data
+
+  oauth2-proxy:
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
+    restart: unless-stopped
+    depends_on: [hwpage]
+    ports:
+      - "8080:4180"
+    env_file: .env
+    environment:
+      OAUTH2_PROXY_HTTP_ADDRESS: "0.0.0.0:4180"
+      OAUTH2_PROXY_PROVIDER: keycloak-oidc
+      OAUTH2_PROXY_OIDC_ISSUER_URL: https://auth.example.lan/realms/example
+      OAUTH2_PROXY_CLIENT_ID: hwpage
+      OAUTH2_PROXY_CODE_CHALLENGE_METHOD: S256
+      OAUTH2_PROXY_REDIRECT_URL: https://hw.example.lan/oauth2/callback
+      OAUTH2_PROXY_UPSTREAMS: http://hwpage:80/
+      OAUTH2_PROXY_EMAIL_DOMAINS: "*"
+      # OAUTH2_PROXY_ALLOWED_GROUPS: admins     # limit to a group (Keycloak: add a "groups" mapper)
+      OAUTH2_PROXY_SKIP_PROVIDER_BUTTON: "true"
+      OAUTH2_PROXY_REVERSE_PROXY: "true"        # behind Traefik / nginx / Caddy terminating TLS
+      OAUTH2_PROXY_COOKIE_SECURE: "true"
+      OAUTH2_PROXY_COOKIE_SAMESITE: lax
+      OAUTH2_PROXY_COOKIE_EXPIRE: 12h
+      OAUTH2_PROXY_COOKIE_REFRESH: 1h
+      # self-signed CA of the OIDC provider:
+      # OAUTH2_PROXY_PROVIDER_CA_FILES: /etc/oauth2-proxy/ca.crt
+    # volumes:
+    #   - ./ca.crt:/etc/oauth2-proxy/ca.crt:ro
+
+volumes:
+  hwpage-data:

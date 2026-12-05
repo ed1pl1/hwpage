@@ -1,0 +1,27 @@
+# hwpage in Docker: refreshes once a day, serves the page on port 8080.
+#   ./config/hosts.yml      – the servers (see hosts.yml)
+#   ./config/id_ed25519     – private key allowed to run the collector on them
+#   ./config/known_hosts    – optional; without it host keys are trusted on first connect
+#
+# The page lists serial numbers, MAC and IP addresses: do not expose it to the internet
+# without a login in front of it (see oauth2-proxy/).
+services:
+  hwpage:
+    image: ghcr.io/ed1pl1/hwpage:latest
+    # build: ..            # or build from a clone of the repository
+    container_name: hwpage
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    environment:
+      HWPAGE_LANG: en          # en | pl
+      HWPAGE_TITLE: ""         # default: "Server hardware"
+      HWPAGE_INTERVAL: 86400   # seconds between refreshes (0 = only at start)
+      HWPAGE_STALE_DAYS: 8     # warn when a server's data is older than this
+      TZ: Europe/Warsaw        # time zone of the dates on the page
+    volumes:
+      - ./config:/config:ro
+      - hwpage-data:/data
+
+volumes:
+  hwpage-data:

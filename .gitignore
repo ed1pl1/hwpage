@@ -1,0 +1,12 @@
+# collected reports – real serials, MACs, IPs
+/data/
+/www/
+/hosts.yml
+*.json
+!examples/**/*.json
+__pycache__/
+*.egg-info/
+build/
+dist/
+# local notes (internal names, not for the public repo)
+NOTATKI.md

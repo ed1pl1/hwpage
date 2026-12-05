@@ -1,0 +1,41 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hwpage"
+dynamic = ["version"]
+description = "Agentless hardware inventory page for small Proxmox / homelab clusters"
+readme = "README.md"
+license = { text = "GPL-3.0-or-later" }
+requires-python = ">=3.9"
+dependencies = []
+keywords = ["proxmox", "homelab", "hardware-inventory", "smart", "lshw"]
+classifiers = [
+    "Environment :: Console",
+    "Intended Audience :: System Administrators",
+    "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: System :: Hardware",
+    "Topic :: System :: Systems Administration",
+]
+
+[project.optional-dependencies]
+yaml = ["PyYAML"]
+
+[project.scripts]
+hwpage = "hwpage.cli:entry"
+hwpage-collect = "hwpage.collector:main"
+
+[project.urls]
+Homepage = "https://github.com/ed1pl1/hwpage"
+
+[tool.setuptools]
+packages = ["hwpage"]
+
+[tool.setuptools.dynamic]
+version = { attr = "hwpage.__version__" }
+
+[tool.setuptools.package-data]
+hwpage = ["template.html", "icons/*.svg"]

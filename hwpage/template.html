@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="{{LANG}}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="hwpage {{VERSION}}">
+<title>{{TITLE}}</title>
+<link rel="icon" href="icons/computer.svg">
+<script>try{var m=localStorage.getItem('hwpage-theme');if(m)document.documentElement.dataset.theme=m}catch(e){}</script>
+<style>
+:root{--bg:#f6f7f9;--fg:#1d2330;--card:#fff;--line:#e2e5ea;--muted:#6b7280;--acc:#2563eb;--ok:#15803d;--okbg:#dcfce7;--warn:#b45309;--warnbg:#fef3c7;--bad:#b91c1c;--badbg:#fee2e2;--head:#eef1f5;color-scheme:light}
+:root[data-theme=dark]{--bg:#111318;--fg:#e5e7eb;--card:#1a1d24;--line:#2b303a;--muted:#9aa3af;--acc:#60a5fa;--ok:#4ade80;--okbg:#14301f;--warn:#fbbf24;--warnbg:#3a2e0f;--bad:#f87171;--badbg:#3b1616;--head:#20242c;color-scheme:dark}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#111318;--fg:#e5e7eb;--card:#1a1d24;--line:#2b303a;--muted:#9aa3af;--acc:#60a5fa;--ok:#4ade80;--okbg:#14301f;--warn:#fbbf24;--warnbg:#3a2e0f;--bad:#f87171;--badbg:#3b1616;--head:#20242c;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--fg)}
+header{position:sticky;top:0;z-index:5;display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:10px 20px;background:var(--card);border-bottom:1px solid var(--line)}
+header h1{font-size:18px;margin:0 12px 0 0;display:flex;align-items:center;gap:8px}
+header input{flex:1;min-width:200px;max-width:420px;padding:7px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg);font:inherit}
+header button{padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg);cursor:pointer;font:inherit}
+header .muted{margin-left:auto}
+main{padding:16px 20px;max-width:1500px;margin:auto}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;margin-bottom:18px}
+.card{display:flex;gap:10px;padding:12px;background:var(--card);border:1px solid var(--line);border-radius:8px;color:inherit;text-decoration:none}
+.card:hover{border-color:var(--acc)}
+.icl{width:40px;height:40px;flex:none}
+.ic{width:20px;height:20px;flex:none}
+.ics{width:16px;height:16px;vertical-align:-3px;margin-right:6px}
+details.node{background:var(--card);border:1px solid var(--line);border-radius:8px;margin-bottom:14px;scroll-margin-top:70px}
+details.node>summary{display:flex;align-items:center;gap:10px;padding:10px 14px;cursor:pointer;list-style:none;border-bottom:1px solid var(--line)}
+details.node:not([open])>summary{border-bottom:0}
+.nh{font-size:17px;font-weight:600}
+summary::-webkit-details-marker{display:none}
+summary::before{content:"▸";color:var(--muted);transition:transform .15s;display:inline-block;width:10px}
+details[open]>summary::before{transform:rotate(90deg)}
+details.sec{margin:0 14px;border-bottom:1px solid var(--line)}
+details.sec:last-child{border-bottom:0}
+details.sec>summary{display:flex;align-items:center;gap:8px;padding:9px 0;cursor:pointer;list-style:none;font-weight:600}
+.extra{color:var(--muted);font-weight:400;margin-left:6px}
+.body{padding:0 0 12px 18px}
+details.sub>summary{cursor:pointer;color:var(--muted);padding:6px 0;list-style:none}
+.tw{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th{text-align:left;background:var(--head);font-weight:600;white-space:nowrap}
+th,td{padding:5px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+tr:hover td{background:color-mix(in srgb,var(--acc) 6%,transparent)}
+.muted{color:var(--muted);font-size:12px}
+.b{display:inline-block;padding:1px 7px;border-radius:10px;font-size:12px;font-weight:600;white-space:nowrap}
+.b.ok{background:var(--okbg);color:var(--ok)}.b.warn{background:var(--warnbg);color:var(--warn)}.b.bad{background:var(--badbg);color:var(--bad)}
+.b.muted{background:var(--head);color:var(--muted)}.b.plain{background:var(--head);color:var(--fg)}
+dl.kv{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;margin:4px 0}
+dl.kv dt{color:var(--muted)}dl.kv dd{margin:0}
+ul.warn{margin:10px 14px;padding:8px 12px 8px 30px;background:var(--warnbg);color:var(--warn);border-radius:6px}
+.hide{display:none!important}
+footer{color:var(--muted);font-size:12px;text-align:center;padding:20px}
+footer a{color:inherit}
+@media print{header input,header button{display:none}details{display:block}details>.body,details>div{display:block}}
+</style>
+</head>
+<body>
+<header>
+  <h1><img class="ic" src="icons/devices.svg" alt="">{{TITLE}}</h1>
+  <input id="q" type="search" placeholder="{{SEARCH}}" autocomplete="off">
+  <button id="exp">{{EXPAND}}</button><button id="col">{{COLLAPSE}}</button>
+  <button id="theme" title="{{THEME}}" aria-label="{{THEME}}">◐</button>
+  <span class="muted">{{GENERATED}} {{NOW}}</span>
+</header>
+<main>
+  <div class="cards">{{CARDS}}</div>
+  {{NODES}}
+</main>
+<footer>{{FOOTER}} · <a href="https://github.com/ed1pl1/hwpage">hwpage {{VERSION}}</a> · {{ICONS}}</footer>
+<script>
+const $$=s=>document.querySelectorAll(s);
+document.getElementById('exp').onclick=()=>$$('details').forEach(d=>d.open=true);
+document.getElementById('col').onclick=()=>$$('details.sec,details.sub').forEach(d=>d.open=false);
+document.getElementById('theme').onclick=()=>{
+  const r=document.documentElement, dark=r.dataset.theme?r.dataset.theme==='dark':matchMedia('(prefers-color-scheme:dark)').matches;
+  r.dataset.theme=dark?'light':'dark';
+  try{localStorage.setItem('hwpage-theme',r.dataset.theme)}catch(e){}
+};
+const q=document.getElementById('q');
+q.addEventListener('input',()=>{
+  const t=q.value.trim().toLowerCase();
+  $$('tbody tr').forEach(tr=>tr.classList.toggle('hide',!!t&&!tr.textContent.toLowerCase().includes(t)));
+  if(!t){$$('.hide').forEach(e=>e.classList.remove('hide'));return;}
+  $$('details.node,details.sec,details.sub').forEach(d=>{
+    const hit=d.querySelector('tbody tr:not(.hide)')!==null||(d.querySelector('dl')?.textContent.toLowerCase().includes(t)??false);
+    d.open=hit;
+    if(d.matches('.node'))d.classList.toggle('hide',!hit&&!d.querySelector('summary').textContent.toLowerCase().includes(t));
+  });
+});
+</script>
+</body>
+</html>

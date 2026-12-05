@@ -1,0 +1,14 @@
+.git
+/data/
+/www/
+/hosts.yml
+NOTATKI.md
+docs/
+examples/
+tools/
+**/__pycache__
+*.egg-info
+build/
+dist/
+tests/
+.github/
