@@ -1,0 +1,15 @@
+# hwpage has no Python dependencies (standard library only); what can go stale are the
+# GitHub Actions in the workflows and the base image of the Docker image.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
