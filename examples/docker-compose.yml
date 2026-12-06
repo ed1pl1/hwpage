@@ -1,4 +1,4 @@
-# hwpage in Docker: refreshes once a day, serves the page on port 8080.
+# hwpage in Docker: refreshes once a day at 03:00, serves the page on port 8080.
 #   ./config/hosts.yml      – the servers (see hosts.yml)
 #   ./config/id_ed25519     – private key allowed to run the collector on them
 #   ./config/known_hosts    – optional; without it host keys are trusted on first connect
@@ -16,7 +16,8 @@ services:
     environment:
       HWPAGE_LANG: en          # en | pl
       HWPAGE_TITLE: ""         # default: "Server hardware"
-      HWPAGE_INTERVAL: 86400   # seconds between refreshes (0 = only at start)
+      HWPAGE_AT: "03:00"       # refresh daily at this local time (also at start); "03:00,15:00" = twice
+      # HWPAGE_INTERVAL: 86400 # or: seconds between refreshes, when HWPAGE_AT is empty (0 = only at start)
       HWPAGE_STALE_DAYS: 8     # warn when a server's data is older than this
       TZ: Europe/Warsaw        # time zone of the dates on the page
     volumes:

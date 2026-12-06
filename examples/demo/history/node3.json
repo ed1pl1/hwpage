@@ -1,0 +1,125 @@
+{
+ "events": [],
+ "host": "node3",
+ "last": {
+  "bios": {
+   "bios": {
+    "f": {
+     "Date": "06/01/2016",
+     "Version": "N21 Ver. 02.19"
+    },
+    "name": "HP"
+   }
+  },
+  "board": {
+   "board": {
+    "f": {
+     "Model": "HP 8055",
+     "Serial number": "NYWCD1B2G804QE"
+    },
+    "name": "HP 8055"
+   }
+  },
+  "cpu": {
+   "U3E1": {
+    "f": {
+     "Microcode": "240",
+     "Model": "Intel(R) Core(TM) i7-6700T CPU @ 2.80GHz"
+    },
+    "name": "Intel(R) Core(TM) i7-6700T CPU @ 2.80GHz"
+   }
+  },
+  "disk": {
+   "4554A66K4WWK": {
+    "f": {
+     "Firmware": "MU02.6",
+     "Size": "240 GB"
+    },
+    "name": "CT240BX200SSD1 240 GB, S/N 4554A66K4WWK"
+   }
+  },
+  "memory": {
+   "DIMM3": {
+    "f": {
+     "Clock": "2133 MHz",
+     "Part number": "Hynix/Hyundai HMA41GS6AFR8N-TF",
+     "Serial number": "352WQ973",
+     "Size": "8 GiB"
+    },
+    "name": "DIMM3: 8 GiB Hynix/Hyundai HMA41GS6AFR8N-TF"
+   }
+  },
+  "nic": {
+   "02:00:10:6b:89:ba": {
+    "f": {
+     "Firmware": "0.8-4"
+    },
+    "name": "eno1 Intel Corporation Ethernet Connection (2) I219-LM, MAC 02:00:10:6b:89:ba"
+   }
+  },
+  "pci": {
+   "8086:1912 103c:8055 rev 06": {
+    "f": {},
+    "name": "VGA compatible controller: Intel Corporation HD Graphics 530"
+   },
+   "8086:191f 103c:8055 rev 07": {
+    "f": {},
+    "name": "Host bridge: Intel Corporation Xeon E3-1200 v5/E3-1500 v5/6th Gen Core Processor Host Bridge/DRAM Registers"
+   },
+   "8086:a102 103c:8055 rev 31": {
+    "f": {},
+    "name": "SATA controller: Intel Corporation Q170/Q150/B150/H170/H110/Z170/CM236 Chipset SATA Controller [AHCI Mode]"
+   },
+   "8086:a121 103c:8055 rev 31": {
+    "f": {},
+    "name": "Memory controller: Intel Corporation 100 Series/C230 Series Chipset Family Power Management Controller"
+   },
+   "8086:a123 103c:8055 rev 31": {
+    "f": {},
+    "name": "SMBus: Intel Corporation 100 Series/C230 Series Chipset Family SMBus"
+   },
+   "8086:a12f 103c:8055 rev 31": {
+    "f": {},
+    "name": "USB controller: Intel Corporation 100 Series/C230 Series Chipset Family USB 3.0 xHCI Controller"
+   },
+   "8086:a131 103c:8055 rev 31": {
+    "f": {},
+    "name": "Signal processing controller: Intel Corporation 100 Series/C230 Series Chipset Family Thermal Subsystem"
+   },
+   "8086:a13a 103c:8055 rev 31": {
+    "f": {},
+    "name": "Communication controller: Intel Corporation 100 Series/C230 Series Chipset Family MEI Controller #1"
+   },
+   "8086:a13d 103c:8055 rev 31": {
+    "f": {},
+    "name": "Serial controller: Intel Corporation 100 Series/C230 Series Chipset Family KT Redirection"
+   },
+   "8086:a146 103c:8055 rev 31": {
+    "f": {},
+    "name": "ISA bridge: Intel Corporation Q170 Chipset LPC/eSPI Controller"
+   },
+   "8086:a170 103c:8055 rev 31": {
+    "f": {},
+    "name": "Audio device: Intel Corporation 100 Series/C230 Series Chipset Family HD Audio Controller"
+   }
+  },
+  "system": {
+   "system": {
+    "f": {
+     "Model": "HP HP EliteDesk 800 G2 DM 35W (Y2M73UP#AKD)",
+     "Serial number": "LVC6918HWG"
+    },
+    "name": "HP HP EliteDesk 800 G2 DM 35W (Y2M73UP#AKD)"
+   }
+  },
+  "usb": {
+   "1357:1000": {
+    "f": {},
+    "name": "HL 0000 00 00 00 01 Smart Control"
+   }
+  }
+ },
+ "last_at": "2026-12-05T20:21:26+01:00",
+ "since": "2026-11-02T03:00:00+01:00",
+ "snapshot": 1
+}

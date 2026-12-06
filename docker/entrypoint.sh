@@ -1,5 +1,6 @@
 #!/bin/sh
-# Starts nginx and refreshes the page every HWPAGE_INTERVAL seconds (0 = only at start).
+# Starts nginx and refreshes the page at start, then every day at HWPAGE_AT (local time, TZ; e.g. "03:00" or
+# "03:00,15:00"), or when HWPAGE_AT is empty every HWPAGE_INTERVAL seconds (0 = only at start).
 # Any other command is passed to hwpage, e.g.: docker run ... ghcr.io/ed1pl1/hwpage fetch --only pve1
 set -eu
 
@@ -29,6 +30,20 @@ refresh() {
     python3 -m hwpage "$@" || echo "hwpage: some hosts failed (see above); the page shows their last data" >&2
 }
 
+# seconds until the next HWPAGE_AT time; fails on a malformed value
+until_next() {
+    python3 - "$HWPAGE_AT" <<'PY'
+import datetime, sys
+now = datetime.datetime.now()
+times = []
+for x in sys.argv[1].replace(" ", "").split(","):
+    h, m = x.split(":")
+    t = now.replace(hour=int(h), minute=int(m), second=0, microsecond=0)
+    times.append(t if t > now else t + datetime.timedelta(days=1))
+print(int((min(times) - now).total_seconds()) + 1)
+PY
+}
+
 if [ $# -gt 0 ]; then
     exec python3 -m hwpage "$@"
 fi
@@ -45,6 +60,12 @@ python3 -m hwpage build -d /data/reports -o "$WWW" --lang "$HWPAGE_LANG" ${HWPAG
 (
     while :; do
         refresh
+        if [ -n "${HWPAGE_AT:-}" ] && s=$(until_next 2>/dev/null); then
+            echo "hwpage: next refresh in ${s}s (HWPAGE_AT=$HWPAGE_AT)"
+            sleep "$s"
+            continue
+        fi
+        [ -n "${HWPAGE_AT:-}" ] && echo "hwpage: bad HWPAGE_AT='$HWPAGE_AT' (want HH:MM[,HH:MM]), using HWPAGE_INTERVAL" >&2
         [ "$HWPAGE_INTERVAL" -gt 0 ] 2>/dev/null || break
         sleep "$HWPAGE_INTERVAL"
     done

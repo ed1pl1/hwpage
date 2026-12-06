@@ -10,6 +10,7 @@ Run as root: without it lshw, smartctl and lspci return much less.
 """
 import argparse
 import datetime
+import glob
 import json
 import os
 import re
@@ -18,7 +19,7 @@ import socket
 import subprocess
 import sys
 
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 SCHEMA = 1
 
 # smartctl -x sections that are large and not shown on the page
@@ -98,6 +99,74 @@ def collect_os():
     return out
 
 
+def collect_firmware():
+    """Boot mode, Secure Boot and TPM, from /sys (no mokutil, no tpm2-tools)."""
+    out = {"uefi": os.path.isdir("/sys/firmware/efi"), "secure_boot": None, "tpm": None}
+    try:  # EFI variable: 4 attribute bytes, then 1 = enabled
+        with open("/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c", "rb") as f:
+            out["secure_boot"] = f.read()[-1:] == b"\x01"
+    except OSError:
+        pass
+    if os.path.isdir("/sys/class/tpm/tpm0"):
+        major = read("/sys/class/tpm/tpm0/tpm_version_major")
+        out["tpm"] = {"2": "2.0", "1": "1.2"}.get(major, major or "?")
+    return out
+
+
+def collect_cpu_vulns():
+    """/sys/devices/system/cpu/vulnerabilities: {name: kernel's status text}."""
+    root = "/sys/devices/system/cpu/vulnerabilities"
+    try:
+        names = sorted(os.listdir(root))
+    except OSError:
+        return {}
+    return {n: read(os.path.join(root, n), "") for n in names}
+
+
+def _mts(v):
+    m = re.match(r"(\d+)\s*(MT/s|MHz)", v or "")
+    return int(m.group(1)) if m else None
+
+
+def collect_dimms():
+    """RAM modules from dmidecode: rated and configured speed (lshw gives only one of them)."""
+    if not shutil.which("dmidecode"):  # optional: lshw has the rest
+        return None
+    out, cur = [], None
+    for line in run(["dmidecode", "-t", "17"], 60).splitlines():
+        if line.startswith("Memory Device"):
+            cur = {}
+            out.append(cur)
+        elif cur is not None and line.startswith("\t") and ":" in line and not line.startswith("\t\t"):
+            k, v = line.strip().split(":", 1)
+            cur[k.strip()] = v.strip()
+    dimms = []
+    for d in out:
+        if not d.get("Size") or d["Size"].startswith(("No Module", "Unknown", "0")):
+            continue
+        dimms.append({"locator": d.get("Locator"), "bank": d.get("Bank Locator"), "size": d.get("Size"),
+                      "type": d.get("Type"), "speed_mts": _mts(d.get("Speed")),
+                      "configured_mts": _mts(d.get("Configured Memory Speed") or d.get("Configured Clock Speed")),
+                      "manufacturer": d.get("Manufacturer"), "part": (d.get("Part Number") or "").strip() or None,
+                      "serial": d.get("Serial Number"), "rank": d.get("Rank")})
+    return dimms
+
+
+def collect_edac():
+    """Memory error counters of ECC controllers (empty without ECC RAM)."""
+    out = []
+    for mc in sorted(glob.glob("/sys/devices/system/edac/mc/mc[0-9]*")):
+        dimms = []
+        for d in sorted(glob.glob(mc + "/dimm[0-9]*") + glob.glob(mc + "/rank[0-9]*")):
+            ce, ue = read(d + "/dimm_ce_count"), read(d + "/dimm_ue_count")
+            dimms.append({"label": read(d + "/dimm_label") or os.path.basename(d),
+                          "ce": int(ce) if (ce or "").isdigit() else None, "ue": int(ue) if (ue or "").isdigit() else None})
+        ce, ue = read(mc + "/ce_count"), read(mc + "/ue_count")
+        out.append({"mc": os.path.basename(mc), "ce": int(ce) if (ce or "").isdigit() else None,
+                    "ue": int(ue) if (ue or "").isdigit() else None, "dimms": dimms})
+    return out
+
+
 def collect_lshw():
     tree = js(["lshw", "-json", "-quiet"], {})
     return tree[0] if isinstance(tree, list) and tree else tree
@@ -147,6 +216,16 @@ def collect_pci():
             cur[key] = " ".join(x.group(1) for x in (w, sp) if x)
             if key == "link_now" and "downgraded" in s:
                 cur["downgraded"] = True
+    for p in out:  # PCIe AER error counters since boot
+        base = "/sys/bus/pci/devices/" + (p["slot"] if p["slot"].count(":") == 2 else "0000:" + p["slot"])
+        aer = {}
+        for kind, f in (("correctable", "aer_dev_correctable"), ("nonfatal", "aer_dev_nonfatal"),
+                        ("fatal", "aer_dev_fatal")):
+            m = re.search(r"^TOTAL_ERR_\w+\s+(\d+)", read(base + "/" + f, "") or "", re.M)
+            if m:
+                aer[kind] = int(m.group(1))
+        if aer:
+            p["aer"] = aer
     return out
 
 
@@ -249,11 +328,37 @@ def collect_nics():
             "driver": link_name(base + "/device/driver") if kind in ("physical", "wireless") else None,
             "usb_port": usb_port(base + "/device") if os.path.exists(base + "/device") else None,
             "ipv4": addrs.get(name, []),
+            # error counters since boot (dropped packets are not errors: unknown protocols, filtered VLANs)
+            "errors": {k: int(read(base + "/statistics/" + f, "0") or 0)
+                       for k, f in (("rx", "rx_errors"), ("tx", "tx_errors"), ("crc", "rx_crc_errors"))}
+            if kind in ("physical", "wireless") else None,
         })
     return out
 
 
 # ---------------------------------------------------------------- USB
+
+USB_CLASSES = {"01": "audio", "02": "communications", "03": "HID", "05": "physical", "06": "image", "07": "printer",
+               "08": "mass storage", "0a": "CDC data", "0b": "smart card", "0d": "content security", "0e": "video",
+               "0f": "healthcare", "10": "audio/video", "11": "billboard", "dc": "diagnostic", "e0": "wireless",
+               "ef": "misc", "fe": "application", "ff": "vendor specific"}
+
+
+def udev_props(dev):
+    """Properties udev stored for a device ("189:2"): names from the hardware database that lsusb shows."""
+    out = {}
+    if not dev:
+        return out
+    try:
+        with open("/run/udev/data/c" + dev, errors="replace") as f:
+            for line in f:
+                if line.startswith("E:") and "=" in line:
+                    k, v = line[2:].rstrip("\n").split("=", 1)
+                    out[k] = v
+    except OSError:
+        pass
+    return out
+
 
 def collect_usb():
     root = "/sys/bus/usb/devices"
@@ -268,11 +373,24 @@ def collect_usb():
         d = os.path.join(root, port)
         if read(d + "/bDeviceClass") == "09":
             continue  # hubs
-        drivers = sorted({link_name(os.path.join(root, i, "driver")) for i in entries
-                          if i.startswith(port + ":")} - {None})
+        ifaces = [i for i in entries if i.startswith(port + ":")]
+        drivers = sorted({link_name(os.path.join(root, i, "driver")) for i in ifaces} - {None})
+        classes = [read(d + "/bDeviceClass")]
+        if classes[0] in (None, "00", "ef"):  # class set per interface
+            classes = [read(os.path.join(root, i, "bInterfaceClass")) for i in sorted(ifaces)]
+        names = []
+        for c in classes:
+            n = USB_CLASSES.get((c or "").lower())
+            if n and n not in names:
+                names.append(n)
+        power = re.match(r"(\d+)mA", read(d + "/bMaxPower") or "")
+        db = udev_props(read(d + "/dev"))
         out.append({"port": port, "id": "%s:%s" % (read(d + "/idVendor", "?"), read(d + "/idProduct", "?")),
                     "manufacturer": read(d + "/manufacturer"), "product": read(d + "/product"),
+                    "vendor_db": db.get("ID_VENDOR_FROM_DATABASE"), "product_db": db.get("ID_MODEL_FROM_DATABASE"),
                     "serial": read(d + "/serial"), "speed_mbps": read(d + "/speed"),
+                    "usb_version": (read(d + "/version") or "").strip() or None,
+                    "max_power_ma": int(power.group(1)) if power else None, "classes": names,
                     "driver": ", ".join(drivers) or None})
     return out
 
@@ -390,6 +508,15 @@ def guest_ips(node, kind, vmid):
             if ip and not ip.startswith("127.") and not re.match(r"^(docker|br-|veth|lo$)", n or "")]
 
 
+def boot_time():
+    """When the error counters started (they reset at boot)."""
+    for line in (read("/proc/stat", "") or "").splitlines():
+        if line.startswith("btime "):
+            return datetime.datetime.fromtimestamp(int(line.split()[1]), datetime.timezone.utc).astimezone().isoformat(
+                timespec="seconds")
+    return None
+
+
 # ---------------------------------------------------------------- main
 
 def main():
@@ -418,6 +545,11 @@ def main():
         "nics": collect_nics(),
         "usb": collect_usb(),
         "sensors": collect_sensors(),
+        "firmware": collect_firmware(),
+        "cpu_vulnerabilities": collect_cpu_vulns(),
+        "dimms": collect_dimms(),
+        "edac": collect_edac(),
+        "boot_time": boot_time(),
     }
     if not a.no_guests:
         guests = collect_guests(not a.no_guest_ips)

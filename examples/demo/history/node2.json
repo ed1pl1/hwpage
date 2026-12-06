@@ -1,0 +1,213 @@
+{
+ "events": [
+  {
+   "at": "2026-11-20T03:00:00+01:00",
+   "changes": [
+    {
+     "fields": [
+      [
+       "Serial number",
+       "8B2E5C01",
+       "13574400"
+      ]
+     ],
+     "key": "DIMM2",
+     "kind": "memory",
+     "name": "DIMM2: 32 GiB AMD 9905744-111.A00G",
+     "op": "changed"
+    }
+   ],
+   "prev": "2026-11-02T03:00:00+01:00"
+  },
+  {
+   "at": "2026-12-05T20:21:26+01:00",
+   "changes": [
+    {
+     "key": "0781:5583 4C530001230811",
+     "kind": "usb",
+     "name": "SanDisk Ultra Fit",
+     "op": "removed"
+    }
+   ],
+   "prev": "2026-11-20T03:00:00+01:00"
+  }
+ ],
+ "host": "node2",
+ "last": {
+  "bios": {
+   "bios": {
+    "f": {
+     "Date": "08/12/2024",
+     "Version": "1.29.0"
+    },
+    "name": "Dell Inc."
+   }
+  },
+  "board": {
+   "board": {
+    "f": {
+     "Model": "Dell Inc. 0RR02N",
+     "Serial number": "/KU9F262/KKMDJ6788S6D7L/"
+    },
+    "name": "Dell Inc. 0RR02N"
+   }
+  },
+  "cpu": {
+   "U3E1": {
+    "f": {
+     "Microcode": "256",
+     "Model": "Intel(R) Core(TM) i5-10500T CPU @ 2.30GHz"
+    },
+    "name": "Intel(R) Core(TM) i5-10500T CPU @ 2.30GHz"
+   }
+  },
+  "disk": {
+   "012345678905": {
+    "f": {
+     "Firmware": "5B2QGXA7",
+     "Size": "2.0 TB"
+    },
+    "name": "Samsung SSD 980 PRO 2TB 2.0 TB, S/N 012345678905"
+   },
+   "3217KQDCGFEEZCDV": {
+    "f": {
+     "Firmware": "0001",
+     "Size": "8.0 TB"
+    },
+    "name": "ST8000DM004-2U9188 8.0 TB, S/N 3217KQDCGFEEZCDV"
+   },
+   "F7DQXH0L978131": {
+    "f": {
+     "Firmware": "15305129",
+     "Size": "512 GB"
+    },
+    "name": "PM981a NVMe Samsung 512GB 512 GB, S/N F7DQXH0L978131"
+   },
+   "J0DNNG4TV92211": {
+    "f": {
+     "Firmware": "15304129",
+     "Size": "512 GB"
+    },
+    "name": "PM981a NVMe Samsung 512GB 512 GB, S/N J0DNNG4TV92211"
+   }
+  },
+  "memory": {
+   "DIMM1": {
+    "f": {
+     "Clock": "3200 MHz",
+     "Part number": "AMD 9905744-111.A00G",
+     "Serial number": "1604Z860",
+     "Size": "32 GiB"
+    },
+    "name": "DIMM1: 32 GiB AMD 9905744-111.A00G"
+   },
+   "DIMM2": {
+    "f": {
+     "Clock": "3200 MHz",
+     "Part number": "AMD 9905744-111.A00G",
+     "Serial number": "13574400",
+     "Size": "32 GiB"
+    },
+    "name": "DIMM2: 32 GiB AMD 9905744-111.A00G"
+   }
+  },
+  "nic": {
+   "02:00:b4:d1:47:b2": {
+    "f": {
+     "Firmware": "rtl8156b-2 v3 10/20/23"
+    },
+    "name": "enx0200b4d147b2 USB, MAC 02:00:b4:d1:47:b2"
+   },
+   "02:00:dd:fe:3b:a8": {
+    "f": {
+     "Firmware": "0.4-4"
+    },
+    "name": "eno1 Intel Corporation Ethernet Connection (11) I219-LM, MAC 02:00:dd:fe:3b:a8"
+   }
+  },
+  "pci": {
+   "8086:0687 1028:09a4": {
+    "f": {},
+    "name": "ISA bridge: Intel Corporation Q470 Chipset LPC/eSPI Controller"
+   },
+   "8086:06a3 1028:09a4": {
+    "f": {},
+    "name": "SMBus: Intel Corporation Comet Lake PCH SMBus Controller"
+   },
+   "8086:06a4 1028:09a4": {
+    "f": {},
+    "name": "Serial bus controller: Intel Corporation Comet Lake PCH SPI Controller"
+   },
+   "8086:06ac 8086:7270 rev f0": {
+    "f": {},
+    "name": "PCI bridge: Intel Corporation Comet Lake PCI Express Root Port #21"
+   },
+   "8086:06c0 1028:09a4 rev f0": {
+    "f": {},
+    "name": "PCI bridge: Intel Corporation Comet Lake PCI Express Root Port #17"
+   },
+   "8086:06c8 1028:09a4": {
+    "f": {},
+    "name": "Audio device: Intel Corporation Comet Lake PCH cAVS"
+   },
+   "8086:06d2 1028:09a4": {
+    "f": {},
+    "name": "SATA controller: Intel Corporation Comet Lake SATA AHCI Controller"
+   },
+   "8086:06e0 1028:09a4": {
+    "f": {},
+    "name": "Communication controller: Intel Corporation Comet Lake HECI Controller"
+   },
+   "8086:06e3 1028:09a4": {
+    "f": {},
+    "name": "Serial controller: Intel Corporation Comet Lake Keyboard and Text (KT) Redirection"
+   },
+   "8086:06e8 1028:09a4": {
+    "f": {},
+    "name": "Serial bus controller: Intel Corporation Comet Lake PCH Serial IO I2C Controller #0"
+   },
+   "8086:06ed 1028:09a4": {
+    "f": {},
+    "name": "USB controller: Intel Corporation Comet Lake USB 3.1 xHCI Host Controller"
+   },
+   "8086:06ef 1028:09a4": {
+    "f": {},
+    "name": "RAM memory: Intel Corporation Comet Lake PCH Shared SRAM"
+   },
+   "8086:06f9 1028:09a4": {
+    "f": {},
+    "name": "Signal processing controller: Intel Corporation Comet Lake PCH Thermal Controller"
+   },
+   "8086:1911 1028:09a4": {
+    "f": {},
+    "name": "System peripheral: Intel Corporation Xeon E3-1200 v5/v6 / E3-1500 v5 / 6th/7th/8th Gen Core Processor Gaussian Mixture Model"
+   },
+   "8086:9b53 1028:09a4 rev 03": {
+    "f": {},
+    "name": "Host bridge: Intel Corporation Comet Lake-S 6c Host Bridge/DRAM Controller"
+   },
+   "8086:9bc8 1028:09a4 rev 03": {
+    "f": {},
+    "name": "VGA compatible controller: Intel Corporation CometLake-S GT2 [UHD Graphics 630]"
+   }
+  },
+  "system": {
+   "system": {
+    "f": {
+     "Model": "Dell Inc. OptiPlex 7080 (09A4)",
+     "Serial number": "KD8Q273"
+    },
+    "name": "Dell Inc. OptiPlex 7080 (09A4)"
+   }
+  },
+  "usb": {
+   "0557:2260": {
+    "f": {},
+    "name": "ATEN"
+   }
+  }
+ },
+ "last_at": "2026-12-05T20:21:26+01:00",
+ "since": "2026-11-02T03:00:00+01:00",
+ "snapshot": 1
+}

@@ -1,0 +1,209 @@
+{
+ "events": [
+  {
+   "at": "2026-11-20T03:00:00+01:00",
+   "changes": [
+    {
+     "key": "Z5XCPS9H296511E",
+     "kind": "disk",
+     "name": "Samsung SSD 990 EVO 2TB 2.0 TB, S/N Z5XCPS9H296511E",
+     "op": "added"
+    }
+   ],
+   "prev": "2026-11-02T03:00:00+01:00"
+  },
+  {
+   "at": "2026-12-05T20:21:26+01:00",
+   "changes": [
+    {
+     "fields": [
+      [
+       "Date",
+       "02/14/2023",
+       "06/08/2023"
+      ],
+      [
+       "Version",
+       "5.03",
+       "5.05"
+      ]
+     ],
+     "key": "bios",
+     "kind": "bios",
+     "name": "American Megatrends International, LLC.",
+     "op": "changed"
+    }
+   ],
+   "prev": "2026-11-20T03:00:00+01:00"
+  }
+ ],
+ "host": "node1",
+ "last": {
+  "bios": {
+   "bios": {
+    "f": {
+     "Date": "06/08/2023",
+     "Version": "5.05"
+    },
+    "name": "American Megatrends International, LLC."
+   }
+  },
+  "board": {
+   "board": {
+    "f": {
+     "Model": "ASRock B760 Pro RS/D4",
+     "Serial number": "P03-G1359314335"
+    },
+    "name": "ASRock B760 Pro RS/D4"
+   }
+  },
+  "cpu": {
+   "CPUSocket": {
+    "f": {
+     "Microcode": "311",
+     "Model": "13th Gen Intel(R) Core(TM) i5-13400F"
+    },
+    "name": "13th Gen Intel(R) Core(TM) i5-13400F"
+   }
+  },
+  "disk": {
+   "G9MHEQ0W273866F": {
+    "f": {
+     "Firmware": "0B2QKXJ7",
+     "Size": "2.0 TB"
+    },
+    "name": "Samsung SSD 990 EVO 2TB 2.0 TB, S/N G9MHEQ0W273866F"
+   },
+   "Z5XCPS9H296511E": {
+    "f": {
+     "Firmware": "0B2QKXJ7",
+     "Size": "2.0 TB"
+    },
+    "name": "Samsung SSD 990 EVO 2TB 2.0 TB, S/N Z5XCPS9H296511E"
+   }
+  },
+  "memory": {
+   "Controller0-ChannelA-DIMM0": {
+    "f": {
+     "Clock": "2400 MHz",
+     "Part number": "Kingston KF3200C16D4/32GX",
+     "Serial number": "7T2905BJ",
+     "Size": "32 GiB"
+    },
+    "name": "Controller0-ChannelA-DIMM0: 32 GiB Kingston KF3200C16D4/32GX"
+   },
+   "Controller0-ChannelA-DIMM1": {
+    "f": {
+     "Clock": "2400 MHz",
+     "Part number": "Kingston KF3200C16D4/32GX",
+     "Serial number": "9876093B",
+     "Size": "32 GiB"
+    },
+    "name": "Controller0-ChannelA-DIMM1: 32 GiB Kingston KF3200C16D4/32GX"
+   }
+  },
+  "nic": {
+   "02:00:8a:ba:57:ff": {
+    "f": {
+     "Firmware": "rtl8125b-2_0.0.2 07/13/20"
+    },
+    "name": "nic0 Realtek Semiconductor Co., Ltd. RTL8125 2.5GbE Controller, MAC 02:00:8a:ba:57:ff"
+   }
+  },
+  "pci": {
+   "1000:0097 1000:30e0 rev 02": {
+    "f": {},
+    "name": "Serial Attached SCSI controller: Broadcom / LSI SAS3008 PCI-Express Fusion-MPT SAS-3"
+   },
+   "10de:0fb8 1043:85f4 rev a1": {
+    "f": {},
+    "name": "Audio device: NVIDIA Corporation GP108 High Definition Audio Controller"
+   },
+   "10de:1d01 1043:85f4 rev a1": {
+    "f": {},
+    "name": "VGA compatible controller: NVIDIA Corporation GP108 [GeForce GT 1030]"
+   },
+   "8086:7a06 1849:7a06 rev 11": {
+    "f": {},
+    "name": "ISA bridge: Intel Corporation B760 Chipset LPC/eSPI Controller"
+   },
+   "8086:7a23 1849:7a23 rev 11": {
+    "f": {},
+    "name": "SMBus: Intel Corporation Raptor Lake-S PCH SMBus Controller"
+   },
+   "8086:7a24 1849:7a24 rev 11": {
+    "f": {},
+    "name": "Serial bus controller: Intel Corporation Raptor Lake SPI (flash) Controller"
+   },
+   "8086:7a27 rev 11": {
+    "f": {},
+    "name": "RAM memory: Intel Corporation Raptor Lake-S PCH Shared SRAM"
+   },
+   "8086:7a36 1849:7a36 rev 11": {
+    "f": {},
+    "name": "PCI bridge: Intel Corporation Raptor Lake PCI Express Root Port"
+   },
+   "8086:7a39 1849:7a39 rev 11": {
+    "f": {},
+    "name": "PCI bridge: Intel Corporation Raptor Lake PCI Express Root Port"
+   },
+   "8086:7a3a 1849:7a3a rev 11": {
+    "f": {},
+    "name": "PCI bridge: Intel Corporation Raptor Point-S PCH - PCI Express Root Port 3"
+   },
+   "8086:7a48 1849:7a48 rev 11": {
+    "f": {},
+    "name": "PCI bridge: Intel Corporation Raptor Lake PCI Express Root Port #25"
+   },
+   "8086:7a4c 1849:7a4c rev 11": {
+    "f": {},
+    "name": "Serial bus controller: Intel Corporation Raptor Lake Serial IO I2C Host Controller #0"
+   },
+   "8086:7a50 1849:1897 rev 11": {
+    "f": {},
+    "name": "Audio device: Intel Corporation Raptor Lake High Definition Audio Controller"
+   },
+   "8086:7a60 1849:7a60 rev 11": {
+    "f": {},
+    "name": "USB controller: Intel Corporation Raptor Lake USB 3.2 Gen 2x2 (20 Gb/s) XHCI Host Controller"
+   },
+   "8086:7a62 1849:7a62 rev 11": {
+    "f": {},
+    "name": "SATA controller: Intel Corporation Raptor Lake SATA AHCI Controller"
+   },
+   "8086:7a68 1849:7a68 rev 11": {
+    "f": {},
+    "name": "Communication controller: Intel Corporation Raptor Lake CSME HECI #1"
+   },
+   "8086:a705 1849:a705 rev 01": {
+    "f": {},
+    "name": "Host bridge: Intel Corporation Device"
+   },
+   "8086:a70d 1849:a70d rev 01": {
+    "f": {},
+    "name": "PCI bridge: Intel Corporation Raptor Lake PCI Express 5.0 Graphics Port (PEG010)"
+   }
+  },
+  "system": {
+   "system": {
+    "f": {
+     "Model": "ASRock"
+    },
+    "name": "ASRock"
+   }
+  },
+  "usb": {
+   "0557:2260": {
+    "f": {},
+    "name": "ATEN"
+   },
+   "26ce:01a2 U31294360709": {
+    "f": {},
+    "name": "ASRock LED Controller"
+   }
+  }
+ },
+ "last_at": "2026-12-05T20:21:26+01:00",
+ "since": "2026-11-02T03:00:00+01:00",
+ "snapshot": 1
+}

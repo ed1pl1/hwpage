@@ -14,14 +14,22 @@ and one static, searchable HTML page shows what exactly is inside every machine.
 - **one line per server**, with model, CPU, RAM, disks, data age and warnings: SMART failed, reallocated/pending
   sectors, CRC errors, hot disks, worn-out SSDs, stale data
 - **system**: vendor, model, serial number, motherboard, BIOS, OS, kernel, Proxmox VE version
-- **CPU** and **RAM per slot**: vendor, part number, serial number, clock, empty slots
+- **CPU** with the vulnerabilities the kernel reports, and **RAM per slot**: vendor, part number, serial number, the speed
+  it runs at vs. its rated speed, empty slots, ECC error counters
+- **boot and security**: UEFI or legacy, Secure Boot, TPM version, time of the last boot
+- **error counters since boot**: PCIe (AER), network cards (RX/TX/CRC), ECC memory – a growing count points at a bad
+  slot, cable or module before it fails
 - **disks**: model, serial number, firmware, interface and USB port, role (ZFS pool, LVM VG, Ceph OSD, mdraid, mount point),
   SMART status, power-on hours, temperature, wear, data written. Uses lsblk + smartctl, because lshw misses SATA disks on some controllers
 - **network cards**: driver, firmware, negotiated and maximum speed, bridge, IP, USB port; bridges, bonds and VLANs
 - **PCIe link width and speed**, now vs. maximum: a card in a slot too narrow for it is flagged
 - **sensors**: temperatures (CPU, chipset, NVMe, GPU, board), fans, voltages and power from `/sys/class/hwmon` – what
-  lm-sensors shows, without installing it – with the hardware's own limits; the CPU temperature is in the server line
-- **USB devices**, and on Proxmox VE the **VMs and containers** of each node
+  lm-sensors shows, without installing it – with the hardware's own limits; the CPU temperature is in the server line.
+  It is the reading of the last fetch, labelled with its time; a reading from an older fetch is greyed out and raises no warnings
+- **hardware change history**: what was added, removed or changed between two fetches – a disk (by serial number), a RAM
+  module, a card, a BIOS or firmware version, a RAM clock – with dates; a recent change is marked in the server line
+- **USB devices** with the names lsusb gives them (also for devices that do not report a name), class, USB version, speed
+  and power – a USB 3 device running at USB 2 speed is flagged – and on Proxmox VE the **VMs and containers** of each node
 - search (model, serial number, MAC, slot…), expand/collapse, light/dark theme, English or Polish
 
 Why not something else: Scrutiny shows SMART only; NetBox is an inventory without hardware details (hwpage can read
@@ -62,14 +70,15 @@ Python 3.9+ and the standard library only (PyYAML is used for `hosts.yml` when i
 
 ### Docker
 
-The image fetches on start and then once a day, and serves the page with nginx:
+The image fetches on start and then once a day (at a fixed hour with `HWPAGE_AT`), and serves the page with nginx:
 
 ```sh
 mkdir config && cp examples/hosts.yml config/ && cp ~/.ssh/hwpage config/id_ed25519
 docker run -d --name hwpage -p 8080:80 -v ./config:/config:ro -v hwpage-data:/data ghcr.io/ed1pl1/hwpage
 ```
 
-See [examples/docker-compose.yml](examples/docker-compose.yml): `HWPAGE_LANG`, `HWPAGE_TITLE`, `HWPAGE_INTERVAL` (seconds),
+See [examples/docker-compose.yml](examples/docker-compose.yml): `HWPAGE_LANG`, `HWPAGE_TITLE`, `HWPAGE_AT` (local time of the
+daily refresh, e.g. `03:00`, or `03:00,15:00`), `HWPAGE_INTERVAL` (seconds between refreshes, when `HWPAGE_AT` is not set),
 `HWPAGE_STALE_DAYS`, `TZ` (e.g. `Europe/Warsaw`, for the dates on the page). Without `config/known_hosts` the container trusts each server's host key on first connect
 and remembers it in `/data/known_hosts`.
 
@@ -94,7 +103,7 @@ With a non-root user, add `user ALL=(root) NOPASSWD: /usr/local/sbin/hwpage-coll
 | Key | Default | |
 |---|---|---|
 | `host` | | address or name, required |
-| `name` | first part of `host` | file name `data/<name>.json` and page anchor |
+| `name` | first part of `host` | file name `data/<name>.json` (and `data/history/<name>.json`), page anchor |
 | `user` | `root` | SSH user |
 | `port`, `identity`, `jump` | | `ssh -p`, `-i`, `-J` |
 | `command` | `hwpage-collect` | remote command when the collector is installed |
@@ -130,7 +139,30 @@ netbox:
 `hwpage fetch` and `hwpage run` save the places to `data/places.json`; `hwpage places` refreshes only them. If NetBox
 cannot be reached, each host keeps its previous place.
 
+## Hardware change history
+
+After every fetch, `hwpage fetch` and `hwpage run` compare each new report with the previous one and save the
+differences to `data/history/<name>.json`. Recorded: system and board (model, serial number), BIOS version and date,
+CPU (model, microcode), RAM modules per slot (size, part number, serial number, clock), disks by serial number (size,
+firmware), network cards by MAC (firmware), PCI and USB devices by vendor:device ID. Not recorded: software versions,
+sensors, SMART counters, link state, VMs.
+
+The first report of a server is the starting point. A part of a report that is missing (say lshw was not installed
+for a while) is not compared, so it does not show up as removed. Each change says between which two reports it
+happened; with a daily fetch, that is the day.
+
+```sh
+python3 -m hwpage history                 # all recorded changes, oldest first
+python3 -m hwpage history pve1 --days 30  # one server, last 30 days
+```
+
+The page shows them in each server's "Hardware changes" section, and marks a change from the last 30 days in the
+server line. Keep `data/` (in Docker: the `/data` volume) – it holds the history.
+
 ## Collector output
+
+Which tools and files each part of the page comes from, which packages they need and what is not used:
+**[DATA-SOURCES.md](DATA-SOURCES.md)**.
 
 `hwpage-collect` (or `python3 -m hwpage collect`) prints one JSON object, `schema: 1`:
 
@@ -143,7 +175,12 @@ cannot be reached, each host keeps its previous place.
 | `smart` | `smartctl --scan-open`, `smartctl -j -x` | SMART of every disk, without the large logs |
 | `pci` | `lspci -vv -nn` | devices, driver, PCIe link now/max, `downgraded` |
 | `nics` | `/sys/class/net`, `ip -j addr` | interfaces: kind, state, speed, MAC, bridge, driver, USB port, IPv4 |
-| `usb` | `/sys/bus/usb/devices` | USB devices except hubs |
+| `usb` | `/sys/bus/usb/devices`, `/run/udev/data` | USB devices except hubs: own and hardware-database names (as lsusb shows them), class, USB version, speed, max. power, driver |
+| `firmware` | `/sys/firmware/efi`, `/sys/class/tpm` | `uefi`, `secure_boot`, `tpm` version |
+| `cpu_vulnerabilities` | `/sys/devices/system/cpu/vulnerabilities` | kernel status per vulnerability |
+| `dimms` | `dmidecode -t 17` | per module: locator, rated and configured speed (MT/s), part number |
+| `edac` | `/sys/devices/system/edac` | ECC memory controllers: corrected / uncorrected errors, per DIMM |
+| `boot_time` | `/proc/stat` | last boot; error counters (`pci[].aer`, `nics[].errors`, `edac`) count from here |
 | `sensors` | `/sys/class/hwmon` | per chip: temperatures, fans, voltages, power with min/max/crit and alarms (limits the BIOS left unset are dropped) |
 | `guests` | `pvesh` | Proxmox VE only: VMs and containers, resources, onboot, description, network interfaces (`nets`: MAC, bridge, VLAN) and IPs (with prefix and MAC) |
 | `missing` | | tools that were not found (their sections stay empty) |

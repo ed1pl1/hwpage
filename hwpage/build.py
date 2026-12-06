@@ -9,7 +9,7 @@ import re
 import shutil
 import sys
 
-from . import __version__, places as places_mod
+from . import __version__, history as history_mod, places as places_mod
 from .i18n import translator
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -23,6 +23,9 @@ CHIP_NAMES = [("coretemp", "CPU"), ("k10temp", "CPU"), ("zenpower", "CPU"), ("nv
               ("igc", "Network card"), ("nct", "Motherboard"), ("it87", "Motherboard"), ("f718", "Motherboard"),
               ("asus", "Motherboard"), ("gigabyte", "Motherboard")]
 WEAR_WARN = 90                 # % of rated endurance used
+SENSOR_OLD_HOURS = 20          # sensors read longer ago (a failed fetch) are greyed out, without warnings
+RECENT_DAYS = 30
+AER_WARN = 100                 # correctable PCIe errors since boot worth a warning (a few are normal)               # a hardware change this recent is shown in the server line
 
 
 def E(x):
@@ -141,8 +144,9 @@ class Page:
 
     # ------------------------------------------------------------ one server
 
-    def sensors(self, inv, warn):
-        """Sensors section and the CPU temperature for the summary line."""
+    def sensors(self, inv, warn, old=False):
+        """Sensors section and the CPU temperature for the summary line. old: a reading from a past fetch,
+        shown greyed out and without warnings, since it says nothing about now."""
         t = self.t
         rows, cpu_temp = [], None
         units = {"temp": "%.0f °C", "fan": "%.0f " + t("rpm"), "in": "%.2f V", "power": "%.1f W"}
@@ -169,7 +173,9 @@ class Page:
                 label = r.get("label") or (t("fan {n}", n=r["index"]) if kind == "fan" else "%s%d" % (kind, r["index"]))
                 txt = r.get("text") or units[kind] % v
                 state = "plain"
-                if kind == "temp":
+                if old:
+                    pass
+                elif kind == "temp":
                     if r.get("alarm") or (r.get("crit") is not None and v >= r["crit"]):
                         state = "bad"
                     elif r.get("max") is not None and v >= r["max"]:
@@ -181,9 +187,90 @@ class Page:
                     state = "bad"  # a 0 rpm fan without a minimum may just be an empty header
                     warn.append("%s %s: %s" % (name, label, txt))
                 lim = lambda k: E(units[kind] % r[k]) if r.get(k) is not None and kind in ("temp", "in") else ""
-                rows.append([E(name) + where if i == 0 else "", E(label), badge(txt, state), lim("max"), lim("crit")])
+                rows.append([E(name) + where if i == 0 else "", E(label), badge(txt, "muted" if old else state),
+                             lim("max"), lim("crit")])
         html = self.table(["Chip", "Sensor", "Value", "High", "Critical"], rows)
+        if old and rows:
+            html = '<p class="muted">%s</p>' % E(t("old reading: the values are not current")) + html
         return html, ("CPU %.0f °C" % cpu_temp if cpu_temp is not None else ""), len(rows)
+
+    def changes(self, hist):
+        """Changes section from data/history/<host>.json: (html, extra, last change date if recent, open)."""
+        t = self.t
+        rows, recent = [], None
+        for e in reversed((hist or {}).get("events") or []):
+            when, ts = e.get("at") or "", None
+            try:
+                ts = datetime.datetime.fromisoformat(when)
+                if ts.tzinfo is None:
+                    ts = ts.astimezone()
+                when = ts.astimezone().strftime("%Y-%m-%d %H:%M")
+            except (TypeError, ValueError):
+                pass
+            if ts and recent is None and (datetime.datetime.now(ts.tzinfo) - ts).days < RECENT_DAYS:
+                recent = ts.astimezone().strftime("%Y-%m-%d")
+            prev = ""
+            try:
+                prev = '<div class="muted">%s</div>' % E(t("previous data {when}", when=datetime.datetime.fromisoformat(
+                    e["prev"]).astimezone().strftime("%Y-%m-%d %H:%M")))
+            except (KeyError, TypeError, ValueError):
+                pass
+            for i, c in enumerate(e.get("changes") or []):
+                kind = {"added": "ok", "removed": "warn"}.get(c["op"], "plain")
+                txt = badge(t(c["op"]), kind) + " " + E(c["name"])
+                if c.get("fields"):
+                    txt += '<ul class="chg">' + "".join("<li>%s: %s → %s</li>" % (E(t(f)), E(o or "–"), E(n or "–"))
+                                                        for f, o, n in c["fields"]) + "</ul>"
+                rows.append([E(when) + prev if i == 0 else "", E(t(history_mod.KINDS.get(c["kind"], c["kind"]))), txt])
+        since = ""
+        if (hist or {}).get("since"):
+            try:
+                since = datetime.datetime.fromisoformat(hist["since"]).astimezone().strftime("%Y-%m-%d")
+            except (TypeError, ValueError):
+                pass
+        if rows:
+            body = self.table(["Date", "Component", "Change"], rows)
+            extra = t("{n} changes", n=len(rows)) + (" · " + t("watched since {date}", date=since) if since else "")
+        else:
+            body = '<p class="muted">%s</p>' % E(t("no hardware changes since {date}", date=since) if since else t("no data"))
+            extra = t("none since {date}", date=since) if since else ""
+        return body, extra, recent
+
+    def local_time(self, iso):
+        try:
+            return datetime.datetime.fromisoformat(iso).astimezone().strftime("%Y-%m-%d %H:%M")
+        except (TypeError, ValueError):
+            return ""
+
+    def boot_text(self, fw):
+        if not fw:
+            return ""
+        if not fw.get("uefi"):
+            return self.t("legacy BIOS")
+        sb = fw.get("secure_boot")
+        return "UEFI" + ("" if sb is None else ", Secure Boot " + self.t("on" if sb else "off"))
+
+    def vulns(self, inv):
+        """CPU vulnerabilities the kernel reports: (html, number vulnerable). Not server warnings: most cannot be
+        fixed from the server (no microcode for old CPUs, or locked by the BIOS), and would mark it forever."""
+        t = self.t
+        v = inv.get("cpu_vulnerabilities") or {}
+        rows, bad = [], 0
+        for name, txt in sorted(v.items(), key=lambda x: (not x[1].startswith("Vulnerable"), x[0])):
+            if txt.startswith("Not affected"):
+                continue
+            kind = "warn" if txt.startswith("Vulnerable") else "ok" if txt.startswith("Mitigation") else "plain"
+            if kind == "warn":
+                bad += 1
+            rows.append([E(name), badge(t("vulnerable") if kind == "warn" else t("mitigated") if kind == "ok" else "?", kind),
+                         E(txt)])
+        if not v:
+            return "", 0
+        n_ok = sum(1 for x in v.values() if x.startswith("Not affected"))
+        return ('<details class="sub"%s><summary>%s</summary>%s<p class="muted">%s</p></details>'
+                % (" open" if bad else "", E(t("CPU vulnerabilities: {bad} of {n} not mitigated", bad=bad, n=len(v))),
+                   self.table(["Vulnerability", "State", "Kernel"], rows),
+                   E(t("{n} more: not affected", n=n_ok)) if n_ok else "")), bad
 
     def place_text(self, p):
         if not p:
@@ -193,7 +280,7 @@ class Page:
             txt += (", " if txt else "") + self.t("rack {rack}", rack=p["rack"])
         return txt
 
-    def node(self, inv, place=None):
+    def node(self, inv, place=None, hist=None):
         t = self.t
         lshw = inv.get("lshw") or {}
         nodes = list(walk(lshw))
@@ -210,7 +297,11 @@ class Page:
             ("Board serial", E(clean(core.get("serial")))),
             ("BIOS", E(" ".join(x for x in (fw.get("vendor"), fw.get("version")) if x))), ("BIOS date", E(fw.get("date"))),
             ("Operating system", E(osinfo.get("name"))), ("Kernel", E(osinfo.get("kernel"))),
-            ("Proxmox VE", E(osinfo.get("pve_version"))), ("Collector", E(inv.get("collector"))),
+            ("Proxmox VE", E(osinfo.get("pve_version"))),
+            ("Boot", E(self.boot_text(inv.get("firmware")))),
+            ("TPM", E((inv.get("firmware") or {}).get("tpm") or (t("none") if "firmware" in inv else ""))),
+            ("Booted", E(self.local_time(inv.get("boot_time")))),
+            ("Collector", E(inv.get("collector"))),
             ("Place", (E(self.place_text(place)) + (' <a href="%s">NetBox</a>' % E(place["url"]) if (place or {}).get("url") else "")
                        if place else ""))])
 
@@ -222,21 +313,44 @@ class Page:
             cpu_rows.append([E(c.get("product")), E("%s / %s" % (cf.get("cores", "?"), cf.get("threads", "?"))),
                              E(hz(c.get("capacity"))), E(c.get("slot")), E(cf.get("microcode"))])
         cpu_html = self.table(["Model", "Cores / threads", "Max clock", "Socket", "Microcode"], cpu_rows)
+        vuln_html, vuln_bad = self.vulns(inv)
+        cpu_html += vuln_html
 
         # --- RAM
         banks = [n for n in nodes if n.get("class") == "memory" and str(n.get("id", "")).startswith("bank")]
         sysmem = next((n for n in nodes if n.get("class") == "memory" and n.get("description") == "System Memory"), {})
         ram_rows, used = [], 0
+        dimms = {d.get("locator"): d for d in inv.get("dimms") or []}
         for b in sorted(banks, key=lambda x: x.get("slot", "")):
             empty = "[empty]" in (b.get("description") or "")
             used += not empty
             desc = (b.get("description") or "").replace("[empty]", "").strip()
+            dm = {} if empty else dimms.get(b.get("slot")) or {}
+            clock, rated = E(hz(b.get("clock"))), ""
+            if dm.get("configured_mts"):  # dmidecode: what it runs at, and what the module is rated for
+                clock = E("%d MT/s" % dm["configured_mts"])
+                if dm.get("speed_mts"):
+                    rated = E("%d MT/s" % dm["speed_mts"])
+                    if dm["configured_mts"] < dm["speed_mts"]:
+                        clock += " " + badge(t("below rated"), "warn")
             ram_rows.append([E(b.get("slot")), badge(t("empty"), "muted") if empty else E(size(b.get("size"))), E(desc),
                              "" if empty else E(clean(b.get("vendor"))), "" if empty else E(clean(b.get("product"))),
-                             "" if empty else E(clean(b.get("serial"))), "" if empty else E(hz(b.get("clock")))])
+                             "" if empty else E(clean(b.get("serial"))), "" if empty else clock, rated])
         ram_total = size(sysmem.get("size")) or size(sum(b.get("size") or 0 for b in banks))
         ram_extra = t("{size} · {used} of {slots} slots used", size=ram_total, used=used, slots=len(banks)) if banks else ram_total
-        ram_html = self.table(["Slot", "Size", "Type", "Vendor", "Part number", "Serial number", "Clock"], ram_rows)
+        ram_html = self.table(["Slot", "Size", "Type", "Vendor", "Part number", "Serial number", "Clock", "Rated"],
+                              ram_rows)
+        edac = inv.get("edac") or []
+        if edac:  # ECC memory: error counters since boot
+            ce = sum(m.get("ce") or 0 for m in edac)
+            ue = sum(m.get("ue") or 0 for m in edac)
+            per = ", ".join("%s: %s/%s" % (d["label"], d.get("ce") or 0, d.get("ue") or 0)
+                            for m in edac for d in m.get("dimms") or [] if d.get("ce") or d.get("ue"))
+            txt = t("ECC errors since boot: corrected {ce}, uncorrected {ue}", ce=ce, ue=ue)
+            ram_html += '<p>%s%s</p>' % (badge(txt, "bad" if ue else "warn" if ce else "ok"),
+                                         ' <span class="muted">%s</span>' % E(per) if per else "")
+            if ce or ue:
+                warn.append(txt + (" (%s)" % per if per else ""))
 
         # --- disks: lsblk + smartctl + roles/USB port from the collector
         smart_by_dev = {s["device"].replace("/dev/", ""): s for s in inv.get("smart", [])}
@@ -303,9 +417,15 @@ class Page:
             where = "USB %s %s" % (t("port"), n["usb_port"]) if n.get("usb_port") else businfo or ""
             ic = "wireless" if n.get("kind") == "wireless" or cf.get("wireless") else \
                 "media-usb" if n.get("usb_port") else "network-interface"
+            errs = {k: v for k, v in (n.get("errors") or {}).items() if v}
+            err_html = ""
+            if errs:
+                err_html = badge(" · ".join("%s %s" % (k.upper(), thousands(v)) for k, v in sorted(errs.items())), "warn")
+                warn.append("%s: %s" % (name, t("network errors since boot: {e}", e=", ".join(
+                    "%s %s" % (k.upper(), v) for k, v in sorted(errs.items())))))
             net_rows.append([icon(ic, "ics") + E(name), E(product) + '<div class="muted">%s</div>' % E(vendor), E(mac),
                              link, E(now), E(cap), E(cf.get("driver") or n.get("driver")), E(cf.get("firmware")),
-                             E(master), E(", ".join(ips)), E(where)])
+                             E(master), E(", ".join(ips)), E(where), err_html])
 
         for n in nodes:
             if n.get("class") != "network" or not n.get("logicalname"):
@@ -323,7 +443,7 @@ class Page:
                  E(", ".join(n.get("ipv4") or [])), E(n.get("mac"))]
                 for n in inv.get("nics", []) if n.get("kind") in ("bridge", "bond", "vlan", "virtual")]
         net_html = self.table(["Interface", "Card", "MAC", "Link", "Speed", "Max.", "Driver", "Firmware", "Bridge", "IP",
-                               "Location"], net_rows)
+                               "Location", "Errors"], net_rows)
         if virt:
             net_html += ('<details class="sub"><summary>%s (%d)</summary>%s</details>'
                          % (E(t("Bridges, bonds, VLANs and tunnels")), len(virt),
@@ -332,24 +452,48 @@ class Page:
         # --- PCI / PCIe
         pci_rows = []
         for p in inv.get("pci", []):
-            if not p.get("link_now") and not p.get("link_max"):
+            aer = {k: v for k, v in (p.get("aer") or {}).items() if v}
+            aer_html = ""
+            if aer:
+                serious = aer.get("fatal") or aer.get("nonfatal")
+                aer_html = badge(", ".join("%s %s" % (t(k), thousands(v)) for k, v in sorted(aer.items())),
+                                 "bad" if serious else "warn")
+                if serious or aer.get("correctable", 0) >= AER_WARN:
+                    warn.append("PCIe %s: %s" % (p.get("slot"), t("errors since boot: {e}", e=", ".join(
+                        "%s %s" % (t(k), v) for k, v in sorted(aer.items())))))
+            if not p.get("link_now") and not p.get("link_max") and not aer:
                 continue
             lw = E(p.get("link_now", ""))
             if p.get("downgraded") or (p.get("link_now") and p.get("link_max") and p["link_now"] != p["link_max"]):
                 lw += " " + badge(t("below max."), "warn")
             pci_rows.append([E(p.get("slot")), E(p.get("class")), E(p.get("device")), lw, E(p.get("link_max")),
-                             E(p.get("driver"))])
+                             E(p.get("driver")), aer_html])
         pci_all = [[E(p.get("slot")), E(p.get("class")), E(p.get("device")), E(p.get("subsystem")), E(p.get("driver"))]
                    for p in inv.get("pci", [])]
-        pci_html = (self.table(["Slot", "Class", "Device", "Link now", "Link max.", "Driver"], pci_rows)
+        pci_html = (self.table(["Slot", "Class", "Device", "Link now", "Link max.", "Driver", "Errors"], pci_rows)
                     + '<details class="sub"><summary>%s (%d)</summary>' % (E(t("All PCI devices")), len(pci_all))
                     + self.table(["Slot", "Class", "Device", "Subsystem", "Driver"], pci_all) + "</details>")
 
         # --- USB
-        usb_rows = [[E(u.get("port")), E(u.get("id")), E(u.get("manufacturer")), E(u.get("product")), E(u.get("serial")),
-                     E(mbps(u.get("speed_mbps"))), E(u.get("driver"))]
-                    for u in sorted(inv.get("usb", []), key=lambda x: [int(p) for p in re.findall(r"\d+", x.get("port", ""))])]
-        usb_html = self.table(["Port", "ID", "Vendor", "Device", "Serial number", "Speed", "Driver"], usb_rows)
+        usb_rows = []
+        for u in sorted(inv.get("usb", []), key=lambda x: [int(p) for p in re.findall(r"\d+", x.get("port", ""))]):
+            # the device's own name, else the name from the hardware database (as lsusb shows it)
+            prod = E(u.get("product") or u.get("product_db"))
+            if u.get("product") and u.get("product_db") and u["product_db"].lower() != u["product"].lower():
+                prod += '<div class="muted">%s</div>' % E(u["product_db"])
+            ver = re.match(r"\s*(\d+)\.(\d)", u.get("usb_version") or "")
+            speed = E(mbps(u.get("speed_mbps")))
+            try:
+                if ver and int(ver.group(1)) >= 3 and float(u.get("speed_mbps") or 0) <= 480:
+                    speed += " " + badge(t("below max."), "warn")  # a USB 3 device in a USB 2 port or cable
+            except ValueError:
+                pass
+            usb_rows.append([E(u.get("port")), E(u.get("id")), E(u.get("manufacturer") or u.get("vendor_db")), prod,
+                             E(", ".join(t(c) for c in u.get("classes") or [])), E(u.get("serial")),
+                             E("%s.%s" % ver.groups() if ver else ""), speed,
+                             E("%d mA" % u["max_power_ma"] if u.get("max_power_ma") else ""), E(u.get("driver"))])
+        usb_html = self.table(["Port", "ID", "Vendor", "Device", "Class", "Serial number", "USB", "Speed", "Power",
+                               "Driver"], usb_rows)
 
         # --- Proxmox guests (only when the collector found pvesh)
         guests_html = ""
@@ -376,30 +520,43 @@ class Page:
             warn.append(t("missing tools on the server: {tools}", tools=", ".join(inv["missing"])))
 
         n_warn = len(warn)
-        sens_html, cpu_temp, sens_n = self.sensors(inv, warn)
+        sens_old = age_days is not None and age_days * 24 > SENSOR_OLD_HOURS
+        sens_html, cpu_temp, sens_n = self.sensors(inv, warn, sens_old)
         sens_warn = warn[n_warn:]
+        read_at = ""
+        if age_days is not None:
+            read_at = t("reading {when}", when=when) if sens_old or not cpu_temp else t("at {time}", time=when[-5:])
+        if cpu_temp and read_at:  # a one-off reading, not the temperature now
+            cpu_temp += " " + read_at
+        chg_html, chg_extra, chg_recent = self.changes(hist)
         cpu0 = cpus[0].get("product", "") if cpus else ""
         body = (self.section("dmi", "System, board, BIOS", sysinfo)
-                + self.section("processor", "Processor", cpu_html, E(cpu0))
+                + self.section("processor", "Processor", cpu_html, E(cpu0) + (" " + badge(
+                    t("vulnerable: {n}", n=vuln_bad), "warn") if vuln_bad else ""))
                 + self.section("memory", "Memory", ram_html, E(ram_extra))
                 + self.section("hdd", "Disks", disk_html, E(t("{n} pcs", n=len(disk_rows))))
                 + self.section("network-interface", "Network", net_html, E(t("{n} interfaces", n=len(net_rows))))
-                + (self.section("dmi", "Sensors", sens_html, E(cpu_temp or t("{n} sensors", n=sens_n)),
+                + (self.section("dmi", "Sensors", sens_html,
+                                E(cpu_temp or " · ".join(x for x in (t("{n} sensors", n=sens_n), read_at) if x)),
                                 bool(sens_warn)) if "sensors" in inv else "")
                 + self.section("pci", "PCI / PCIe", pci_html, "", False)
                 + self.section("usb", "USB", usb_html, E(t("{n} devices", n=len(usb_rows))), False)
+                + (self.section("devices", "Hardware changes", chg_html, E(chg_extra), bool(chg_recent))
+                   if hist is not None else "")
                 + guests_html)
         return {"host": inv.get("host") or inv["_name"], "id": inv["_name"],
                 "model": (model_of(lshw.get("vendor"), lshw.get("product")) if clean(lshw.get("product"))
                           else model_of(core.get("vendor"), core.get("product"))),  # no DMI product: show the board
                 "cpu": cpu0, "ram": ram_extra, "place": self.place_text(place), "cpu_temp": cpu_temp,
-                "disks": len(disk_rows), "warn": warn, "when": when}, body
+                "disks": len(disk_rows), "warn": warn, "when": when, "changed": chg_recent}, body
 
     # ------------------------------------------------------------ whole page
 
     def node_html(self, s, body):
         t = self.t
         st = badge(t("warnings: {n}", n=len(s["warn"])), "warn") if s["warn"] else badge("OK", "ok")
+        if s.get("changed"):
+            st += " " + badge(t("hardware changed {date}", date=s["changed"]), "info")
         warn = ('<ul class="warn">' + "".join("<li>%s</li>" % E(w) for w in s["warn"]) + "</ul>") if s["warn"] else ""
         line2 = " · ".join(E(x) for x in (s["cpu"], s.get("cpu_temp"), s["ram"], t("disks: {n}", n=s["disks"]),
                                           t("data from {when}", when=s["when"])) if x)
@@ -407,14 +564,15 @@ class Page:
                 '<span class="extra">%s</span></div><div class="muted">%s</div></div></summary>%s%s</details>'
                 % (E(s["id"]), icon("computer", "icl"), E(s["host"]), st, E(s["model"]), line2, warn, body))
 
-    def render(self, invs, title, places=None):
+    def render(self, invs, title, places=None, histories=None):
         t = self.t
         places = places or {}
+        histories = histories or {}
         # tree: site > location > … > rack > servers; servers without a place in their own branch
         tree = {"kids": {}, "nodes": []}
         grouped = any(places.get(inv["_name"]) for inv in invs)
         for inv in sorted(invs, key=lambda i: i["_name"]):
-            s, body = self.node(inv, places.get(inv["_name"]))
+            s, body = self.node(inv, places.get(inv["_name"]), histories.get(inv["_name"]))
             item = (s, self.node_html(s, body))
             p = places.get(inv["_name"])
             path = ([p.get("site") or t("No location")] + list(p.get("location") or [])
@@ -455,18 +613,21 @@ class Page:
         return re.sub(r"\{\{(\w+)\}\}", lambda m: values.get(m.group(1), m.group(0)), tpl)
 
 
-def load(datadir):
+def load(datadir, quiet=False):
     invs = []
     for f in sorted(glob.glob(os.path.join(datadir, "*.json"))):
         try:
             with open(f, encoding="utf-8") as fh:
                 d = json.load(fh)
         except (OSError, ValueError) as e:
-            print("hwpage build: skipping %s: %s" % (f, e), file=sys.stderr)
+            if not quiet:
+                print("hwpage build: skipping %s: %s" % (f, e), file=sys.stderr)
             continue
         if os.path.basename(f) == places_mod.FILE:
             continue
         if not isinstance(d, dict) or "schema" not in d:
+            if quiet:
+                continue
             print("hwpage build: skipping %s: not a hwpage-collect report" % f, file=sys.stderr)
             continue
         d["_name"] = os.path.splitext(os.path.basename(f))[0]
@@ -476,7 +637,7 @@ def load(datadir):
 
 def build(datadir, outdir, lang="en", title=None, stale_days=8):
     invs = load(datadir)
-    page = Page(lang, stale_days).render(invs, title, places_mod.load(datadir))
+    page = Page(lang, stale_days).render(invs, title, places_mod.load(datadir), history_mod.load(datadir))
     os.makedirs(outdir, exist_ok=True)
     icons = os.path.join(outdir, "icons")
     os.makedirs(icons, exist_ok=True)

@@ -12,7 +12,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from hwpage import build, config, fetch, i18n, places  # noqa: E402
+from hwpage import build, config, fetch, history, i18n, places  # noqa: E402
 
 DEMO = os.path.join(ROOT, "examples", "demo")
 
@@ -96,13 +96,50 @@ class TestSensors(unittest.TestCase):
             {"chip": "nct6798", "device": "nct6775.656", "readings": [
                 {"type": "fan", "index": 1, "label": None, "value": 0.0},                  # empty header: no warning
                 {"type": "fan", "index": 2, "label": "CPU fan", "value": 150.0, "min": 300.0}]}]
+        import datetime
+        r["collected_at"] = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
         s, body = build.Page("pl", 100000).node(dict(r, _name="x"))
-        self.assertEqual(s["cpu_temp"], "CPU 91 °C")
+        self.assertRegex(s["cpu_temp"], r"^CPU 91 °C o \d\d:\d\d$")
         self.assertIn("Rdzenie (2)", body)
         self.assertIn("85–90 °C", body)
         self.assertTrue(any("Package id 0: 91 °C" in w for w in s["warn"]))
         self.assertTrue(any("CPU fan" in w for w in s["warn"]))
         self.assertFalse(any("fan1" in w for w in s["warn"]))
+        # a reading from two days ago (failed fetch): greyed out, no warnings, says when
+        r["collected_at"] = (datetime.datetime.now().astimezone() - datetime.timedelta(days=2)).isoformat()
+        s, body = build.Page("pl", 100000).node(dict(r, _name="x"))
+        self.assertRegex(s["cpu_temp"], r"^CPU 91 °C odczyt \d{4}-")
+        self.assertIn("stary odczyt", body)
+        self.assertEqual(s["warn"], [])
+
+
+class TestHealth(unittest.TestCase):
+    def test_vulns_ram_errors_firmware(self):
+        r = json.load(open(os.path.join(DEMO, "node1.json"), encoding="utf-8"))
+        r.update({
+            "firmware": {"uefi": True, "secure_boot": False, "tpm": "2.0"},
+            "cpu_vulnerabilities": {"gather_data_sampling": "Vulnerable: No microcode", "meltdown": "Not affected",
+                                    "spectre_v2": "Mitigation: Enhanced IBRS"},
+            "dimms": [{"locator": "Controller0-ChannelA-DIMM0", "speed_mts": 3200, "configured_mts": 2400}],
+            "edac": [{"mc": "mc0", "ce": 3, "ue": 0, "dimms": [{"label": "DIMM_A1", "ce": 3, "ue": 0}]}],
+        })
+        r["nics"][0]["errors"] = {"rx": 0, "tx": 0, "crc": 12}
+        r["pci"][0]["aer"] = {"correctable": 5, "nonfatal": 0, "fatal": 0}
+        r["pci"][1]["aer"] = {"correctable": 0, "nonfatal": 1, "fatal": 0}
+        s, body = build.Page("pl", 100000).node(dict(r, _name="x"))
+        w = "\n".join(s["warn"])
+        self.assertNotIn("gather_data_sampling", w)     # shown in the CPU section, not a server warning
+        self.assertIn("gather_data_sampling", body)
+        self.assertIn("podatności: 1", body)
+        self.assertIn("skorygowane 3", w)
+        self.assertIn("CRC 12", w)
+        self.assertIn("niekrytyczne 1", w)
+        self.assertNotIn("korygowalne 5", w)           # a few correctable PCIe errors: shown, not a warning
+        self.assertIn("korygowalne 5", body)
+        self.assertIn("2400 MT/s", body)
+        self.assertIn("poniżej znamionowej", body)
+        self.assertIn("UEFI, Secure Boot wyłączony", body)
+        self.assertIn("Podatności CPU: niezałatane 1 z 3", body)
 
 
 class TestCollector(unittest.TestCase):
@@ -229,6 +266,54 @@ class TestPlaces(unittest.TestCase):
             self.assertNotIn('class="card"', page)
             self.assertIn("szafa R1", page)
             self.assertEqual(re.findall(r'class="nh">([^<]+)', page), ["node2", "node1", "node3"])
+
+
+class TestHistory(unittest.TestCase):
+    def report(self, at, **change):
+        r = json.load(open(os.path.join(DEMO, "node1.json"), encoding="utf-8"))
+        r["collected_at"] = at
+        for n in build.walk(r["lshw"]):
+            if n.get("id") == "firmware" and "bios" in change:
+                n["version"] = change["bios"]
+            if n.get("id") == "bank:1" and "ram_serial" in change:
+                n["serial"] = change["ram_serial"]
+        if change.get("no_disk"):
+            r["lsblk"] = [b for b in r["lsblk"] if b["name"] != "nvme0n1"]
+        if change.get("no_lshw"):
+            r["lshw"] = {}
+        for p in r["pci"]:  # a newer pci.ids renames devices: not a hardware change
+            if change.get("pci_renamed"):
+                p["device"] = p["device"].replace("Intel Corporation", "Intel Corp.")
+        return r
+
+    def test_changes(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(history.record(d, "n", self.report("2026-11-01T03:00:00+00:00")), [])  # baseline
+            self.assertEqual(history.record(d, "n", self.report("2026-11-02T03:00:00+00:00", pci_renamed=True)), [])
+            ch = history.record(d, "n", self.report("2026-11-03T03:00:00+00:00", bios="9.99", ram_serial="NEW1",
+                                                     no_disk=True))
+            self.assertEqual(sorted((c["kind"], c["op"]) for c in ch),
+                             [("bios", "changed"), ("disk", "removed"), ("memory", "changed")])
+            bios = next(c for c in ch if c["kind"] == "bios")
+            self.assertIn(["Version", "5.05", "9.99"], bios["fields"])
+            # same report again, or a report without lshw: nothing new; lshw parts are kept, not "removed"
+            self.assertEqual(history.record(d, "n", self.report("2026-11-03T03:00:00+00:00")), [])
+            self.assertEqual(history.record(d, "n", self.report("2026-11-04T03:00:00+00:00", no_lshw=True,
+                                                                no_disk=True)), [])
+            ch = history.record(d, "n", self.report("2026-11-05T03:00:00+00:00", bios="9.99", ram_serial="NEW1"))
+            self.assertEqual([(c["kind"], c["op"]) for c in ch], [("disk", "added")])
+            h = history.load(d)["n"]
+            self.assertEqual(len(h["events"]), 2)
+            self.assertEqual(h["since"], "2026-11-01T03:00:00+00:00")
+
+    def test_page(self):
+        with tempfile.TemporaryDirectory() as d:
+            build.build(DEMO, d, lang="pl", stale_days=100000)
+            page = open(os.path.join(d, "index.html"), encoding="utf-8").read()
+            self.assertEqual(page.count("Zmiany sprzętu"), 3)
+            self.assertIn("dodano</span> Samsung SSD 990 EVO 2TB", page)
+            self.assertIn("Wersja: 5.03 → 5.05", page)
+            self.assertIn("brak zmian sprzętu od", page)
 
 
 if __name__ == "__main__":
