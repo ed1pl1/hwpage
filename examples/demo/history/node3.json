@@ -6,6 +6,8 @@
    "bios": {
     "f": {
      "Date": "06/01/2016",
+     "Secure Boot": "off",
+     "TPM": "1.2",
      "Version": "N21 Ver. 02.19"
     },
     "name": "HP"
@@ -41,7 +43,7 @@
   "memory": {
    "DIMM3": {
     "f": {
-     "Clock": "2133 MHz",
+     "Clock": "2133 MT/s",
      "Part number": "Hynix/Hyundai HMA41GS6AFR8N-TF",
      "Serial number": "352WQ973",
      "Size": "8 GiB"
@@ -121,5 +123,5 @@
  },
  "last_at": "2026-12-05T20:21:26+01:00",
  "since": "2026-11-02T03:00:00+01:00",
- "snapshot": 1
+ "snapshot": 2
 }

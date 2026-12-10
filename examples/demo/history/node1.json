@@ -43,6 +43,8 @@
    "bios": {
     "f": {
      "Date": "06/08/2023",
+     "Secure Boot": "off",
+     "TPM": "none",
      "Version": "5.05"
     },
     "name": "American Megatrends International, LLC."
@@ -85,7 +87,7 @@
   "memory": {
    "Controller0-ChannelA-DIMM0": {
     "f": {
-     "Clock": "2400 MHz",
+     "Clock": "2400 MT/s",
      "Part number": "Kingston KF3200C16D4/32GX",
      "Serial number": "7T2905BJ",
      "Size": "32 GiB"
@@ -94,7 +96,7 @@
    },
    "Controller0-ChannelA-DIMM1": {
     "f": {
-     "Clock": "2400 MHz",
+     "Clock": "2400 MT/s",
      "Part number": "Kingston KF3200C16D4/32GX",
      "Serial number": "9876093B",
      "Size": "32 GiB"
@@ -205,5 +207,5 @@
  },
  "last_at": "2026-12-05T20:21:26+01:00",
  "since": "2026-11-02T03:00:00+01:00",
- "snapshot": 1
+ "snapshot": 2
 }

@@ -38,6 +38,8 @@
    "bios": {
     "f": {
      "Date": "08/12/2024",
+     "Secure Boot": "on",
+     "TPM": "2.0",
      "Version": "1.29.0"
     },
     "name": "Dell Inc."
@@ -94,7 +96,7 @@
   "memory": {
    "DIMM1": {
     "f": {
-     "Clock": "3200 MHz",
+     "Clock": "2666 MT/s",
      "Part number": "AMD 9905744-111.A00G",
      "Serial number": "1604Z860",
      "Size": "32 GiB"
@@ -103,7 +105,7 @@
    },
    "DIMM2": {
     "f": {
-     "Clock": "3200 MHz",
+     "Clock": "2666 MT/s",
      "Part number": "AMD 9905744-111.A00G",
      "Serial number": "13574400",
      "Size": "32 GiB"
@@ -209,5 +211,5 @@
  },
  "last_at": "2026-12-05T20:21:26+01:00",
  "since": "2026-11-02T03:00:00+01:00",
- "snapshot": 1
+ "snapshot": 2
 }

@@ -1,11 +1,20 @@
 # hwpage
 
-Agentless hardware inventory page for small Proxmox / homelab clusters.
+**What exactly is inside every server – on one static page, without installing agents.**
+For small Proxmox / homelab clusters: RAM per slot and the speed it really runs at, disks with SMART, PCIe link widths,
+sensors, USB, VMs – and what changed since last week.
 
-One read-only Python script runs on each server (`lshw`, `lsblk`, `smartctl`, `lspci`), its JSON comes back over SSH,
-and one static, searchable HTML page shows what exactly is inside every machine.
+**[Live demo](https://ed1pl1.github.io/hwpage/)** ([po polsku](https://ed1pl1.github.io/hwpage/pl/)) ·
+[what it reads](DATA-SOURCES.md) · [releases](https://github.com/ed1pl1/hwpage/releases)
 
-![hwpage](docs/screenshot.png)
+[![hwpage](docs/screenshot.png)](https://ed1pl1.github.io/hwpage/)
+
+```sh
+docker run -d -p 8080:80 -v ./config:/config:ro -v hwpage-data:/data ghcr.io/ed1pl1/hwpage   # config/hosts.yml + SSH key
+```
+
+One read-only Python script runs on each server (`lshw`, `lsblk`, `smartctl`, `lspci`, `/sys`), its JSON comes back
+over SSH, and the page is rebuilt from it once a day. Nothing listens on the servers, nothing is uploaded anywhere.
 
 ## What it shows
 
@@ -188,6 +197,9 @@ Which tools and files each part of the page comes from, which packages they need
 Options: `--no-guests`, `--no-guest-ips` (skip asking QEMU guest agents), `--pretty`. About 5 s per server.
 
 ## Demo
+
+Live: **https://ed1pl1.github.io/hwpage/** (Polish: [/pl/](https://ed1pl1.github.io/hwpage/pl/)), rebuilt by
+[tools/build-demo.py](tools/build-demo.py), which moves the demo's dates to the day of the build.
 
 [examples/demo](examples/demo) holds reports of three real machines with every serial number, UUID, WWN, MAC and IP address
 and every host name replaced (by [tools/make-demo.py](tools/make-demo.py), which refuses to write if any original identifier is left):

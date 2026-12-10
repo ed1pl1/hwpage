@@ -5,7 +5,8 @@
   tools/make-demo.py data/ examples/demo/ --names node1 node2 ...
 
 Replaces serial numbers, UUIDs, WWNs, MAC and IP addresses, host and guest
-names with deterministic fakes, keeps the hardware models. Then checks that no
+names with deterministic fakes, drops guest descriptions, keeps the hardware models.
+Name the source files after the hosts (pve1.json…): file names are replaced as host names. Then checks that no
 original identifier is left anywhere in the output and refuses to write if one is.
 """
 import argparse
@@ -137,6 +138,8 @@ def main():
     gnum = 0
     for r in reports:
         for g in r.get("guests", []):
+            if g.get("description"):  # free text written by people: may name anything, so it is not kept
+                g["description"] = ""
             gnum += 1
             g["name"] = "%s-%s-%d" % (a.guest_prefix, {"qemu": "app", "lxc": "ct"}.get(g.get("kind"), "x"), gnum)
 

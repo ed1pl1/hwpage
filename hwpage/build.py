@@ -259,7 +259,7 @@ class Page:
         for name, txt in sorted(v.items(), key=lambda x: (not x[1].startswith("Vulnerable"), x[0])):
             if txt.startswith("Not affected"):
                 continue
-            kind = "warn" if txt.startswith("Vulnerable") else "ok" if txt.startswith("Mitigation") else "plain"
+            kind = "warn" if txt.startswith("Vulnerable") else "ok" if "Mitigation" in txt else "plain"
             if kind == "warn":
                 bad += 1
             rows.append([E(name), badge(t("vulnerable") if kind == "warn" else t("mitigated") if kind == "ok" else "?", kind),
