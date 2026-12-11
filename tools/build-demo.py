@@ -62,6 +62,21 @@ def main():
                 json.dump(h, fh, ensure_ascii=False)
         build.build(tmp, out, lang="en", title="hwpage demo")
         build.build(tmp, os.path.join(out, "pl"), lang="pl", title="hwpage – demo")
+    for page in (os.path.join(out, "index.html"), os.path.join(out, "pl", "index.html")):
+        open_example(page)
+
+
+def open_example(page):
+    """Visitors come to see a server, not a folded tree: open node2 with its most telling sections."""
+    with open(page, encoding="utf-8") as f:
+        s = f.read()
+    s = s.replace('<details class="node" id="node2">', '<details class="node" id="node2" open>', 1)
+    js = ('<script>{for(const d of document.querySelectorAll("#node2 details.sec"))'
+          'd.open=/^(Memory|Pamięć RAM|Hardware changes|Zmiany sprzętu)$/.test(d.querySelector("summary span").textContent)}'
+          '</script>')
+    s = s.replace("</body>", js + "</body>", 1)
+    with open(page, "w", encoding="utf-8") as f:
+        f.write(s)
 
 
 if __name__ == "__main__":

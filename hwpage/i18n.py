@@ -179,7 +179,17 @@ PL = {
     "missing tools on the server: {tools}": "brak narzędzi na serwerze: {tools}",
 }
 
-LANGS = {"en": {}, "pl": PL}
+# English plural forms: (1, other)
+EN = {
+    "{n} interfaces": ("{n} interface", "{n} interfaces"),
+    "{n} devices": ("{n} device", "{n} devices"),
+    "{n} servers": ("{n} server", "{n} servers"),
+    "{n} sensors": ("{n} sensor", "{n} sensors"),
+    "{n} changes": ("{n} change", "{n} changes"),
+    "data is {n} days old": ("data is {n} day old", "data is {n} days old"),
+}
+
+LANGS = {"en": EN, "pl": PL}
 
 
 def plural_pl(n):
@@ -188,7 +198,7 @@ def plural_pl(n):
     return 1 if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14 else 2
 
 
-PLURAL = {"pl": plural_pl}
+PLURAL = {"pl": plural_pl, "en": lambda n: 0 if n == 1 else 1}
 
 
 class translator:
