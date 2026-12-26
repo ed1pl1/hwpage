@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later - part of hwpage -->
+<svg width="48" height="48" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg">
+ <rect x="2" y="4" width="44" height="32" fill="#2f5fc4" rx="4" stroke="#8494aa" stroke-width="2.5"/>
+ <rect x="20" y="37" width="8" height="5" fill="#8494aa"/>
+ <rect x="13" y="42" width="22" height="3.5" fill="#8494aa" rx="1.5"/>
+ <path d="M24 8 35 14 24 20 13 14z" fill="#ffd591"/>
+ <path d="M13 14 24 20V32L13 26z" fill="#f59e0b"/>
+ <path d="M35 14 24 20V32L35 26z" fill="#c2740a"/>
+</svg>

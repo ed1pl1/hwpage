@@ -1,6 +1,9 @@
 # Icons
 
-These SVG icons are copied unchanged from [hardinfo2](https://github.com/hardinfo2/hardinfo2),
+These SVG icons were drawn for hwpage and are GPL-3.0-or-later, like the rest of it:
+basement, floor, guests, rack, room, site.
+
+The other SVG icons are copied unchanged from [hardinfo2](https://github.com/hardinfo2/hardinfo2),
 directory [`pixmaps/`](https://github.com/hardinfo2/hardinfo2/tree/master/pixmaps):
 chip, computer, devices, dmi, hdd, media-removable, media-usb, memory, network-interface, pci, processor, usb, wireless.
 

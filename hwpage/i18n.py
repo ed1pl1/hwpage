@@ -12,7 +12,7 @@ UI = {
     "THEME": "Theme",
     "GENERATED": "generated",
     "FOOTER": "Data: lshw, lsblk, smartctl, lspci (hwpage-collect on each server, fetched over SSH)",
-    "ICONS": "icons: hardinfo2 (GPL-2.0-or-later)",
+    "ICONS": "hardware icons: hardinfo2 (GPL-2.0-or-later)",
 }
 
 PL = {
@@ -24,7 +24,7 @@ PL = {
     "generated": "wygenerowano",
     "Data: lshw, lsblk, smartctl, lspci (hwpage-collect on each server, fetched over SSH)":
         "Dane: lshw, lsblk, smartctl, lspci (hwpage-collect na każdym serwerze, pobierane przez SSH)",
-    "icons: hardinfo2 (GPL-2.0-or-later)": "ikony: hardinfo2 (GPL-2.0-or-later)",
+    "hardware icons: hardinfo2 (GPL-2.0-or-later)": "ikony sprzętu: hardinfo2 (GPL-2.0-or-later)",
     "Server hardware": "Sprzęt serwerów",
     # sections
     "System, board, BIOS": "System, płyta, BIOS",

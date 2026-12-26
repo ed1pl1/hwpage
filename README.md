@@ -219,4 +219,4 @@ A tag `vX.Y.Z` (matching `hwpage.__version__`) publishes the Docker image to `gh
 
 ## License
 
-GPL-3.0-or-later. Icons from [hardinfo2](https://github.com/hardinfo2/hardinfo2) (GPL-2.0-or-later), see [hwpage/icons/README.md](hwpage/icons/README.md).
+GPL-3.0-or-later. Hardware icons from [hardinfo2](https://github.com/hardinfo2/hardinfo2) (GPL-2.0-or-later), see [hwpage/icons/README.md](hwpage/icons/README.md).

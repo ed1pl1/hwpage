@@ -75,6 +75,15 @@ def thousands(n):
     return "{:,}".format(n).replace(",", " ")
 
 
+# A location is a floor, a basement or a room only by its name; anything else is a room
+BASEMENT = re.compile(r"basement|cellar|suteren|piwnic|podziemi|keller|untergeschoss|sous-sol", re.I)
+FLOOR = re.compile(r"floor|storey|\blevel(?![a-z])|attic|pi[eę]tr|parter|poddasz|strych|poziom|etage|geschoss|étage", re.I)
+
+
+def location_icon(name):
+    return "basement" if BASEMENT.search(name) else "floor" if FLOOR.search(name) else "room"
+
+
 def icon(name, cls="ic"):
     return '<img class="%s" src="icons/%s.svg" alt="">' % (cls, name)
 
@@ -502,7 +511,7 @@ class Page:
                        badge(g.get("status", ""), "ok" if g.get("status") == "running" else "muted"), E(g.get("cpus")),
                        E("%g GiB" % round((g.get("maxmem_mb") or 0) / 1024, 1)), E("%s GB" % g.get("maxdisk_gb")),
                        E(", ".join(i["ip"] for i in g.get("ips", [])))] for g in inv["guests"]]
-            guests_html = self.section("computer", "Virtual machines and containers",
+            guests_html = self.section("guests", "Virtual machines and containers",
                                        self.table(["VMID", "Type", "Name", "State", "vCPU", "RAM", "Disk", "IP"], g_rows),
                                        E(len(g_rows)), False)
 
@@ -575,11 +584,14 @@ class Page:
             s, body = self.node(inv, places.get(inv["_name"]), histories.get(inv["_name"]))
             item = (s, self.node_html(s, body))
             p = places.get(inv["_name"])
-            path = ([p.get("site") or t("No location")] + list(p.get("location") or [])
-                    + ([t("rack {rack}", rack=p["rack"])] if p.get("rack") else [])) if p else [t("No location")]
+            # (name, icon): the icon also keeps a rack apart from a location of the same name
+            none = (t("No location"), "devices")
+            path = ([(p["site"], "site") if p.get("site") else none]
+                    + [(x, location_icon(x)) for x in p.get("location") or []]
+                    + ([(t("rack {rack}", rack=p["rack"]), "rack")] if p.get("rack") else [])) if p else [none]
             br = tree
-            for name in (path if grouped else []):
-                br = br["kids"].setdefault(name, {"kids": {}, "nodes": []})
+            for key in (path if grouped else []):
+                br = br["kids"].setdefault(key, {"kids": {}, "nodes": []})
             br["nodes"].append(item)
 
         def count(br):
@@ -591,13 +603,13 @@ class Page:
 
         def html_of(br, depth):
             out = "".join(h for _, h in br["nodes"])
-            for name in sorted(br["kids"], key=lambda x: (x == t("No location"), x.lower())):
-                k = br["kids"][name]
+            for name, ic in sorted(br["kids"], key=lambda x: (x[1] == "devices", x[0].lower(), x[1])):
+                k = br["kids"][name, ic]
                 n, w = count(k)
                 extra = E(t("{n} servers", n=n)) + (" " + badge(t("warnings: {n}", n=w), "warn") if w else "")
                 out += ('<details class="place d%d" open><summary>%s<span class="pn">%s</span><span class="extra">%s</span>'
                         '</summary><div class="pbody">%s</div></details>'
-                        % (depth, icon("devices"),
+                        % (depth, icon(ic),
                            E(name), extra, html_of(k, depth + 1)))
             return out
 

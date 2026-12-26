@@ -70,6 +70,29 @@ class TestBuild(unittest.TestCase):
                 self.assertTrue(os.path.exists(os.path.join(out, "icons", "hdd.svg")))
                 self.assertIn('lang="%s"' % lang, page)
 
+    def test_place_icons(self):
+        def tree(places):
+            invs = [dict(json.load(open(os.path.join(DEMO, "node3.json"), encoding="utf-8")), _name=n) for n in places]
+            page = build.Page("en", 100000).render(invs, None, places)
+            for name in set(re.findall(r'src="icons/([\w-]+)\.svg"', page)):
+                self.assertTrue(os.path.exists(os.path.join(os.path.dirname(build.__file__), "icons", name + ".svg")), name)
+            return re.findall(r'<details class="place d(\d)".*?icons/([\w-]+)\.svg.*?class="pn">([^<]+)', page)
+        self.assertEqual(tree({
+            "a": {"site": "City", "location": ["Suterena"], "rack": "R1"},
+            "b": {"site": "City", "location": ["1. piętro", "Office", "rack R1"], "rack": None},
+            "c": {"site": "City", "location": [], "rack": "R1"},
+            "d": {"site": None, "location": ["Ground floor"], "rack": None},
+            "e": None,
+        }), [("0", "site", "City"), ("1", "floor", "1. piętro"), ("2", "room", "Office"), ("3", "room", "rack R1"),
+             ("1", "rack", "rack R1"), ("1", "basement", "Suterena"), ("2", "rack", "rack R1"),
+             ("0", "devices", "No location"), ("1", "floor", "Ground floor")])
+
+    def test_location_names(self):
+        for name, want in (("Suterena", "basement"), ("Piwnica", "basement"), ("Untergeschoss", "basement"),
+                           ("2. Obergeschoss", "floor"), ("Level1", "floor"), ("Level 1", "floor"), ("Parter", "floor"),
+                           ("PIĘTRO 2", "floor"), ("Office", "room"), ("Serwerownia", "room")):
+            self.assertEqual(build.location_icon(name), want, name)
+
     def test_stale_and_failed_disk(self):
         with tempfile.TemporaryDirectory() as d:
             r = json.load(open(os.path.join(DEMO, "node3.json"), encoding="utf-8"))
